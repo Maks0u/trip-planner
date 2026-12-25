@@ -4,11 +4,16 @@
 
 **Blocked by:** Document et éditeur — 06 : Importer et exporter un document.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] L'application sauvegarde automatiquement un seul document de travail dans le navigateur et le restaure après rechargement ou réouverture ; sans sauvegarde existante, elle ouvre un document vierge.
-- [ ] Le titre et le contenu, notamment les POIs et leurs coordonnées textuelles, sont restaurés sans perte.
-- [ ] Une action permet de commencer un document vierge et demande confirmation lorsqu'elle risque d'écraser le travail en cours ; annuler conserve ce travail.
-- [ ] Un échec de sauvegarde est clairement signalé sans bloquer l'édition ni la possibilité de tenter un export manuel.
-- [ ] La sauvegarde locale ne modifie pas le fichier importé et ne synchronise aucune donnée entre appareils.
-- [ ] Des tests automatisés couvrent restauration, absence de sauvegarde, confirmation, échec simulé et possibilité d'export.
+- [x] L'application sauvegarde automatiquement un seul document de travail dans le navigateur et le restaure après rechargement ou réouverture ; sans sauvegarde existante, elle ouvre un document vierge.
+- [x] Le titre et le contenu, notamment les POIs et leurs coordonnées textuelles, sont restaurés sans perte.
+- [x] Une action permet de commencer un document vierge et demande confirmation lorsqu'elle risque d'écraser le travail en cours ; annuler conserve ce travail.
+- [x] Un échec de sauvegarde est clairement signalé sans bloquer l'édition ni la possibilité de tenter un export manuel.
+- [x] La sauvegarde locale ne modifie pas le fichier importé et ne synchronise aucune donnée entre appareils.
+- [x] Des tests automatisés couvrent restauration, absence de sauvegarde, confirmation, échec simulé et possibilité d'export.
+
+## Comments
+
+- Implémenté dans `814b193`.
+- Note revue finale (`Spec`) : `handleNewDocument` ne réinitialise pas `editingPos` si le formulaire POI est ouvert.

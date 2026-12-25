@@ -4,9 +4,14 @@
 
 **Blocked by:** Aucun.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Une installation du projet permet de lancer l'application et de produire un build de production ; les commandes nécessaires sont documentées.
-- [ ] Dans un navigateur sur ordinateur, un document vierge présente un éditeur TipTap dans lequel le voyageur peut saisir et modifier un paragraphe.
-- [ ] L'application est conçue pour être servie statiquement, sans compte ni serveur applicatif dédié, et les dépendances sont limitées aux besoins de cette tranche.
-- [ ] Un test automatisé vérifie le comportement observable de base de l'éditeur ; le build réussit.
+- [x] Une installation du projet permet de lancer l'application et de produire un build de production ; les commandes nécessaires sont documentées.
+- [x] Dans un navigateur sur ordinateur, un document vierge présente un éditeur TipTap dans lequel le voyageur peut saisir et modifier un paragraphe.
+- [x] L'application est conçue pour être servie statiquement, sans compte ni serveur applicatif dédié, et les dépendances sont limitées aux besoins de cette tranche.
+- [x] Un test automatisé vérifie le comportement observable de base de l'éditeur ; le build réussit.
+
+## Comments
+
+- Implémenté dans `68b2686`. Revue initiale (`Standards` + `Spec`) effectuée avant commit.
+- Note revue finale (`Spec`) : `README.md` décrit encore la tranche initiale.

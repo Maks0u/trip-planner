@@ -347,6 +347,7 @@ describe('Intégration import/export dans mountApp', () => {
     destroy = undefined
     root?.remove()
     root = undefined
+    window.localStorage.clear()
     vi.restoreAllMocks()
   })
 

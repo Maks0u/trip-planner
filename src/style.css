@@ -106,6 +106,20 @@ body {
   display: none;
 }
 
+.document-warning {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.85rem;
+  color: #92400e;
+  background-color: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-radius: 6px;
+}
+
+.document-warning[hidden] {
+  display: none;
+}
+
 .btn {
   padding: 0.45rem 0.9rem;
   font: inherit;

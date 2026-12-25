@@ -6,6 +6,12 @@ import {
   parseDocumentFile,
   serializeDocumentFile,
 } from './document-file'
+import {
+  getDefaultDocumentStorage,
+  loadSavedDocument,
+  saveDocument,
+  type DocumentStorage,
+} from './document-storage'
 import { createEditor } from './editor'
 import { createGeocodingService, type GeocodingServiceOptions } from './geocoding'
 import { createMapView, type MapViewOptions } from './map-view'
@@ -18,6 +24,7 @@ export interface MountedApp {
 export interface MountAppOptions extends MapViewOptions {
   geocoding?: GeocodingServiceOptions
   confirm?: (message: string) => boolean
+  storage?: DocumentStorage | null
 }
 
 export function mountApp(root: HTMLElement, options: MountAppOptions = {}): MountedApp {
@@ -144,6 +151,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
   )
 
   const confirmFn = options.confirm ?? ((message: string) => window.confirm(message))
+  const storage = options.storage === undefined ? getDefaultDocumentStorage() : options.storage
 
   const documentBar = document.createElement('div')
   documentBar.className = 'document-bar'
@@ -151,6 +159,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
   const titleField = createField('title', 'Titre du document')
   titleField.wrapper.classList.add('document-title-field')
   titleField.input.placeholder = 'Sans titre'
+
+  const newDocumentButton = document.createElement('button')
+  newDocumentButton.type = 'button'
+  newDocumentButton.className = 'btn'
+  newDocumentButton.textContent = 'Nouveau document'
 
   const exportButton = document.createElement('button')
   exportButton.type = 'button'
@@ -168,19 +181,24 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
   fileInput.className = 'document-file-input'
   fileInput.hidden = true
 
-  documentBar.append(titleField.wrapper, exportButton, importButton, fileInput)
+  documentBar.append(titleField.wrapper, newDocumentButton, exportButton, importButton, fileInput)
 
   const documentError = document.createElement('p')
   documentError.className = 'document-error'
   documentError.setAttribute('role', 'alert')
   documentError.hidden = true
 
+  const documentWarning = document.createElement('p')
+  documentWarning.className = 'document-warning'
+  documentWarning.setAttribute('role', 'alert')
+  documentWarning.hidden = true
+
   const editorContainer = document.createElement('div')
   editorContainer.className = 'editor-container'
 
   const editorPane = document.createElement('section')
   editorPane.className = 'editor-pane'
-  editorPane.append(toolbar, documentBar, documentError, form, editorContainer)
+  editorPane.append(toolbar, documentBar, documentError, documentWarning, form, editorContainer)
 
   const mapContainer = document.createElement('div')
   mapContainer.className = 'map-container'
@@ -196,10 +214,42 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
 
   root.replaceChildren(workspace)
 
-  const editor = createEditor(editorContainer)
+  const showDocumentWarning = (message: string) => {
+    documentWarning.textContent = message
+    documentWarning.hidden = false
+  }
+
+  const clearDocumentWarning = () => {
+    documentWarning.textContent = ''
+    documentWarning.hidden = true
+  }
+
+  const initialLoad = loadSavedDocument(storage)
+  let initialContent: Parameters<typeof createEditor>[1] = ''
+  if (!initialLoad.ok) {
+    showDocumentWarning(initialLoad.error)
+  } else if (initialLoad.value !== null) {
+    titleField.input.value = initialLoad.value.title
+    initialContent = initialLoad.value.doc
+  }
+
+  const editor = createEditor(editorContainer, initialContent)
   const mapView = createMapView(mapContainer, options)
+  const persistDocument = () => {
+    const result = saveDocument(storage, {
+      title: titleField.input.value,
+      version: DOCUMENT_FORMAT_VERSION,
+      doc: editor.getJSON(),
+    })
+    if (result.ok) {
+      clearDocumentWarning()
+    } else {
+      showDocumentWarning(result.error)
+    }
+  }
   const handleEditorUpdate = () => {
     mapView.update(editor.getJSON())
+    persistDocument()
   }
   editor.on('update', handleEditorUpdate)
   mapView.update(editor.getJSON())
@@ -380,6 +430,26 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
     documentError.hidden = true
   }
 
+  const handleTitleInput = () => {
+    persistDocument()
+  }
+
+  const handleNewDocument = () => {
+    if (isDocumentDirty(titleField.input.value, editor.getJSON())) {
+      const confirmed = confirmFn(
+        'Le document actuel contient des modifications qui seront perdues. Créer un nouveau document vierge ?',
+      )
+      if (!confirmed) {
+        return
+      }
+    }
+
+    clearDocumentError()
+    titleField.input.value = ''
+    editor.commands.setContent('')
+    persistDocument()
+  }
+
   const handleExport = () => {
     clearDocumentError()
     const payload = serializeDocumentFile({
@@ -436,12 +506,15 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
     clearDocumentError()
     titleField.input.value = result.value.title
     editor.commands.setContent(result.value.doc)
+    persistDocument()
     fileInput.value = ''
   }
 
   for (const { button, handler } of actionListeners) {
     button.addEventListener('click', handler)
   }
+  titleField.input.addEventListener('input', handleTitleInput)
+  newDocumentButton.addEventListener('click', handleNewDocument)
   exportButton.addEventListener('click', handleExport)
   importButton.addEventListener('click', handleImportClick)
   fileInput.addEventListener('change', handleFileChange)
@@ -458,6 +531,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
       for (const { button, handler } of actionListeners) {
         button.removeEventListener('click', handler)
       }
+      titleField.input.removeEventListener('input', handleTitleInput)
+      newDocumentButton.removeEventListener('click', handleNewDocument)
       exportButton.removeEventListener('click', handleExport)
       importButton.removeEventListener('click', handleImportClick)
       fileInput.removeEventListener('change', handleFileChange)

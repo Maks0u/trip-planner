@@ -10,9 +10,11 @@ describe('Insertion de POI', () => {
     destroy = undefined
     root?.remove()
     root = undefined
+    window.localStorage.clear()
   })
 
   function setup() {
+    window.localStorage.clear()
     root = document.createElement('div')
     document.body.appendChild(root)
     const app = mountApp(root)
@@ -153,9 +155,11 @@ describe('Modification et validation de POI', () => {
     destroy = undefined
     root?.remove()
     root = undefined
+    window.localStorage.clear()
   })
 
   function setup() {
+    window.localStorage.clear()
     root = document.createElement('div')
     document.body.appendChild(root)
     const app = mountApp(root)

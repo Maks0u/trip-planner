@@ -11,6 +11,7 @@ describe('Organisation du document', () => {
     destroy = undefined
     container?.remove()
     container = undefined
+    window.localStorage.clear()
   })
 
   function setupEditor() {

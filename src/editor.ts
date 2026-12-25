@@ -1,4 +1,4 @@
-import { Editor } from '@tiptap/core'
+import { Editor, type Content } from '@tiptap/core'
 import Bold from '@tiptap/extension-bold'
 import Document from '@tiptap/extension-document'
 import Heading from '@tiptap/extension-heading'
@@ -13,7 +13,7 @@ const FlatListItem = ListItem.extend({
   content: 'paragraph',
 })
 
-export function createEditor(element: HTMLElement): Editor {
+export function createEditor(element: HTMLElement, content: Content = ''): Editor {
   return new Editor({
     element,
     extensions: [
@@ -28,6 +28,6 @@ export function createEditor(element: HTMLElement): Editor {
       UndoRedo,
       PoiNode,
     ],
-    content: '',
+    content,
   })
 }

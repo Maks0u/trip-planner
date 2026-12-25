@@ -509,6 +509,7 @@ describe('Intégration éditeur / carte dans mountApp', () => {
     destroy = undefined
     root?.remove()
     root = undefined
+    window.localStorage.clear()
   })
 
   it('met à jour la source cartographique lors de l’ajout et de la suppression d’un POI et tolère une erreur du fond', () => {

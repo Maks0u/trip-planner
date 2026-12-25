@@ -1,6 +1,8 @@
 import type { JSONContent } from '@tiptap/core'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountApp } from './app'
+import { serializeDocumentFile } from './document-file'
+import { DOCUMENT_STORAGE_KEY } from './document-storage'
 import type { PoiFeatureCollection, RouteFeatureCollection } from './map-data'
 import {
   DEFAULT_MAP_STYLE_URL,
@@ -13,6 +15,43 @@ import {
   type MapViewFactory,
   type PopupInstanceLike,
 } from './map-view'
+
+const mapLibreMocks = vi.hoisted(() => {
+  const addControl = vi.fn()
+  const mapInstance = {
+    on: vi.fn(),
+    off: vi.fn(),
+    addSource: vi.fn(),
+    getSource: vi.fn(),
+    addLayer: vi.fn(),
+    addControl,
+    easeTo: vi.fn(),
+    fitBounds: vi.fn(),
+    remove: vi.fn(),
+  }
+  const Map = vi.fn(function (this: unknown) {
+    return mapInstance
+  })
+  const NavigationControl = vi.fn(function (this: { type: string }) {
+    this.type = 'navigation'
+  })
+  const AttributionControl = vi.fn(function (
+    this: { type: string; options?: unknown },
+    options?: unknown,
+  ) {
+    this.type = 'attribution'
+    this.options = options
+  })
+  const Popup = vi.fn()
+  return { addControl, mapInstance, Map, NavigationControl, AttributionControl, Popup }
+})
+
+vi.mock('maplibre-gl', () => ({
+  Map: mapLibreMocks.Map,
+  NavigationControl: mapLibreMocks.NavigationControl,
+  AttributionControl: mapLibreMocks.AttributionControl,
+  Popup: mapLibreMocks.Popup,
+}))
 
 type TestFeatureCollection = PoiFeatureCollection | RouteFeatureCollection
 
@@ -79,6 +118,7 @@ function createFakeMap() {
   const layers: RecordedLayer[] = []
   const addControl = vi.fn()
   const easeTo = vi.fn()
+  const fitBounds = vi.fn()
   const remove = vi.fn()
   const canvas = { style: { cursor: '' } }
   const off = vi.fn(
@@ -147,6 +187,7 @@ function createFakeMap() {
     },
     addControl,
     easeTo,
+    fitBounds,
     getCanvas: () => canvas,
     remove,
   } as MapInstanceLike
@@ -157,6 +198,7 @@ function createFakeMap() {
     layers,
     addControl,
     easeTo,
+    fitBounds,
     remove,
     off,
     canvas,
@@ -498,11 +540,190 @@ describe('createMapView', () => {
     expect(data.features).toHaveLength(1002)
     expect(data.features.filter((f) => f.properties.lat === '48.8584' && f.properties.lng === '2.2945')).toHaveLength(2)
   })
+
+  it('configure le style par défaut OpenFreeMap, les attributions non compactes et la vue générale initiale dans MapLibre', () => {
+    mapLibreMocks.Map.mockClear()
+    mapLibreMocks.AttributionControl.mockClear()
+    mapLibreMocks.NavigationControl.mockClear()
+    mapLibreMocks.addControl.mockClear()
+
+    const container = document.createElement('div')
+    createMapView(container)
+
+    expect(mapLibreMocks.Map).toHaveBeenCalledWith(
+      expect.objectContaining({
+        container,
+        style: DEFAULT_MAP_STYLE_URL,
+        center: [0, 20],
+        zoom: 2,
+        attributionControl: false,
+      }),
+    )
+    expect(mapLibreMocks.AttributionControl).toHaveBeenCalledWith({ compact: false })
+    expect(mapLibreMocks.NavigationControl).toHaveBeenCalledTimes(1)
+    expect(mapLibreMocks.addControl).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'attribution', options: { compact: false } }),
+      'bottom-right',
+    )
+
+    mapLibreMocks.Map.mockClear()
+    createMapView(container, { styleUrl: 'https://custom.tiles.test/style.json' })
+    expect(mapLibreMocks.Map).toHaveBeenCalledWith(
+      expect.objectContaining({
+        style: 'https://custom.tiles.test/style.json',
+      }),
+    )
+  })
+
+  it('cadre selon le nombre de POIs affichables via fitToPois()', () => {
+    const fake = createFakeMap()
+    const container = document.createElement('div')
+    const view = createMapView(container, { mapFactory: () => fake.map })
+    fake.emit('load')
+
+    // 0 POI affichable -> vue générale
+    view.update({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'poi', attrs: { label: 'Sans coords', lat: '', lng: '' } }],
+        },
+      ],
+    })
+    expect(fake.easeTo).not.toHaveBeenCalled()
+    expect(fake.fitBounds).not.toHaveBeenCalled()
+
+    view.fitToPois()
+    expect(fake.easeTo).toHaveBeenCalledWith({ center: [0, 20], zoom: 2 })
+    expect(fake.fitBounds).not.toHaveBeenCalled()
+
+    fake.easeTo.mockClear()
+
+    // 1 POI affichable -> centré avec zoom 12
+    view.update({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'poi', attrs: { label: 'Paris', lat: '48.8566', lng: '2.3522' } },
+            { type: 'poi', attrs: { label: 'Invalide', lat: '999', lng: '2' } },
+          ],
+        },
+      ],
+    })
+    expect(fake.easeTo).not.toHaveBeenCalled()
+    expect(fake.fitBounds).not.toHaveBeenCalled()
+
+    view.fitToPois()
+    expect(fake.easeTo).toHaveBeenCalledWith({ center: [2.3522, 48.8566], zoom: 12 })
+    expect(fake.fitBounds).not.toHaveBeenCalled()
+
+    fake.easeTo.mockClear()
+
+    // 2+ POIs affichables -> fitBounds
+    view.update({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'poi', attrs: { label: 'Paris', lat: '48.8566', lng: '2.3522' } },
+            { type: 'poi', attrs: { label: 'Marseille', lat: '43.2965', lng: '5.3698' } },
+            { type: 'poi', attrs: { label: 'Brest', lat: '48.3904', lng: '-4.4861' } },
+          ],
+        },
+      ],
+    })
+    expect(fake.easeTo).not.toHaveBeenCalled()
+    expect(fake.fitBounds).not.toHaveBeenCalled()
+
+    view.fitToPois()
+    expect(fake.fitBounds).toHaveBeenCalledWith(
+      [
+        [-4.4861, 43.2965],
+        [5.3698, 48.8566],
+      ],
+      { padding: 48, maxZoom: 14 },
+    )
+    expect(fake.easeTo).not.toHaveBeenCalled()
+  })
+
+  it('diffère fitToPois() appelé avant load jusqu’à l’événement load', () => {
+    const fake = createFakeMap()
+    const container = document.createElement('div')
+    const view = createMapView(container, { mapFactory: () => fake.map })
+
+    view.fitToPois()
+    view.update({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'poi', attrs: { label: 'Lyon', lat: '45.764', lng: '4.8357' } }],
+        },
+      ],
+    })
+
+    expect(fake.easeTo).not.toHaveBeenCalled()
+    expect(fake.fitBounds).not.toHaveBeenCalled()
+
+    fake.emit('load')
+
+    expect(fake.easeTo).toHaveBeenCalledTimes(1)
+    expect(fake.easeTo).toHaveBeenCalledWith({ center: [4.8357, 45.764], zoom: 12 })
+  })
+
+  it('ne recadre pas sur update() ordinaire mais respecte update(doc, { fit: true })', () => {
+    const fake = createFakeMap()
+    const container = document.createElement('div')
+    const view = createMapView(container, { mapFactory: () => fake.map })
+
+    view.update(
+      {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'poi', attrs: { label: 'Paris', lat: '48.8566', lng: '2.3522' } },
+              { type: 'poi', attrs: { label: 'Lyon', lat: '45.764', lng: '4.8357' } },
+            ],
+          },
+        ],
+      },
+      { fit: true },
+    )
+    expect(fake.fitBounds).not.toHaveBeenCalled()
+
+    fake.emit('load')
+    expect(fake.fitBounds).toHaveBeenCalledTimes(1)
+
+    fake.fitBounds.mockClear()
+    fake.easeTo.mockClear()
+
+    view.update({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'poi', attrs: { label: 'Nice', lat: '43.7102', lng: '7.262' } }],
+        },
+      ],
+    })
+    expect(fake.fitBounds).not.toHaveBeenCalled()
+    expect(fake.easeTo).not.toHaveBeenCalled()
+  })
 })
 
 describe('Intégration éditeur / carte dans mountApp', () => {
   let root: HTMLDivElement | undefined
   let destroy: (() => void) | undefined
+
+  beforeEach(() => {
+    window.localStorage.clear()
+  })
 
   afterEach(() => {
     destroy?.()
@@ -510,6 +731,194 @@ describe('Intégration éditeur / carte dans mountApp', () => {
     root?.remove()
     root = undefined
     window.localStorage.clear()
+  })
+
+  function findButton(container: HTMLElement, text: string): HTMLButtonElement {
+    const button = Array.from(container.querySelectorAll('button')).find(
+      (btn) => btn.textContent?.trim() === text,
+    )
+    if (!button) {
+      throw new Error(`Bouton "${text}" introuvable`)
+    }
+    return button
+  }
+
+  it('cadre la vue générale au montage d’un document vierge et ne recadre pas lors des éditions ordinaires', () => {
+    const fake = createFakeMap()
+    root = document.createElement('div')
+    document.body.appendChild(root)
+
+    const app = mountApp(root, { mapFactory: () => fake.map })
+    destroy = app.destroy
+
+    expect(fake.easeTo).not.toHaveBeenCalled()
+    fake.emit('load')
+    expect(fake.easeTo).toHaveBeenCalledWith({ center: [0, 20], zoom: 2 })
+    expect(fake.fitBounds).not.toHaveBeenCalled()
+
+    fake.easeTo.mockClear()
+    fake.fitBounds.mockClear()
+
+    // Modifications ordinaires : insertion de POI, ajout de texte, suppression
+    app.editor.commands.insertContent({
+      type: 'poi',
+      attrs: { label: 'Nice', lat: '43.7102', lng: '7.262' },
+    })
+    app.editor.commands.insertContent(' texte libre ')
+    app.editor.commands.insertContent({
+      type: 'poi',
+      attrs: { label: 'Paris', lat: '48.8566', lng: '2.3522' },
+    })
+
+    expect(fake.easeTo).not.toHaveBeenCalled()
+    expect(fake.fitBounds).not.toHaveBeenCalled()
+
+    // Recadrage explicite via le bouton "Recadrer les POIs"
+    findButton(root, 'Recadrer les POIs').click()
+    expect(fake.fitBounds).toHaveBeenCalledWith(
+      [
+        [2.3522, 43.7102],
+        [7.262, 48.8566],
+      ],
+      { padding: 48, maxZoom: 14 },
+    )
+  })
+
+  it('cadre automatiquement un document restauré localement contenant un ou plusieurs POIs', () => {
+    // Cas 1 POI
+    window.localStorage.setItem(
+      DOCUMENT_STORAGE_KEY,
+      serializeDocumentFile({
+        version: 1,
+        title: 'Solo',
+        doc: {
+          type: 'doc',
+          content: [
+            {
+              type: 'paragraph',
+              content: [{ type: 'poi', attrs: { label: 'Bordeaux', lat: '44.8378', lng: '-0.5792' } }],
+            },
+          ],
+        },
+      }),
+    )
+
+    let fake = createFakeMap()
+    root = document.createElement('div')
+    document.body.appendChild(root)
+
+    let app = mountApp(root, { mapFactory: () => fake.map })
+    destroy = app.destroy
+
+    fake.emit('load')
+    expect(fake.easeTo).toHaveBeenCalledWith({ center: [-0.5792, 44.8378], zoom: 12 })
+    expect(fake.fitBounds).not.toHaveBeenCalled()
+
+    app.destroy()
+    destroy = undefined
+
+    // Cas plusieurs POIs
+    window.localStorage.setItem(
+      DOCUMENT_STORAGE_KEY,
+      serializeDocumentFile({
+        version: 1,
+        title: 'Roadtrip',
+        doc: {
+          type: 'doc',
+          content: [
+            {
+              type: 'paragraph',
+              content: [
+                { type: 'poi', attrs: { label: 'Lille', lat: '50.6292', lng: '3.0573' } },
+                { type: 'poi', attrs: { label: 'Toulouse', lat: '43.6047', lng: '1.4442' } },
+              ],
+            },
+          ],
+        },
+      }),
+    )
+
+    fake = createFakeMap()
+    app = mountApp(root, { mapFactory: () => fake.map })
+    destroy = app.destroy
+
+    fake.emit('load')
+    expect(fake.fitBounds).toHaveBeenCalledWith(
+      [
+        [1.4442, 43.6047],
+        [3.0573, 50.6292],
+      ],
+      { padding: 48, maxZoom: 14 },
+    )
+    expect(fake.easeTo).not.toHaveBeenCalled()
+  })
+
+  it('cadre automatiquement les POIs après un import JSON réussi et préserve le document si le fond échoue', async () => {
+    const fake = createFakeMap()
+    root = document.createElement('div')
+    document.body.appendChild(root)
+
+    const app = mountApp(root, {
+      mapFactory: () => fake.map,
+      confirm: () => true,
+    })
+    destroy = app.destroy
+
+    fake.emit('load')
+    fake.easeTo.mockClear()
+    fake.fitBounds.mockClear()
+
+    const incoming = {
+      version: 1 as const,
+      title: 'Voyage importé',
+      doc: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'poi', attrs: { label: 'Strasbourg', lat: '48.5734', lng: '7.7521' } },
+              { type: 'poi', attrs: { label: 'Nantes', lat: '47.2184', lng: '-1.5536' } },
+            ],
+          },
+        ],
+      },
+    }
+
+    const fileInput = root.querySelector<HTMLInputElement>('input[type="file"]')!
+    const file = new File([serializeDocumentFile(incoming)], 'voyage.json', {
+      type: 'application/json',
+    })
+    Object.defineProperty(fileInput, 'files', { value: [file], configurable: true })
+    fileInput.dispatchEvent(new Event('change'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(fake.fitBounds).toHaveBeenCalledWith(
+      [
+        [-1.5536, 47.2184],
+        [7.7521, 48.5734],
+      ],
+      { padding: 48, maxZoom: 14 },
+    )
+
+    const docBeforeError = app.editor.getJSON()
+    const storageBeforeError = window.localStorage.getItem(DOCUMENT_STORAGE_KEY)
+    expect(storageBeforeError).not.toBeNull()
+
+    expect(() => fake.emit('error', { error: new Error('Fond indisponible') })).not.toThrow()
+    expect(app.editor.getJSON()).toEqual(docBeforeError)
+    expect(window.localStorage.getItem(DOCUMENT_STORAGE_KEY)).toBe(storageBeforeError)
+
+    // Un import invalide ne recadre pas la carte
+    fake.fitBounds.mockClear()
+    fake.easeTo.mockClear()
+    const badFile = new File(['{invalide'], 'bad.json', { type: 'application/json' })
+    Object.defineProperty(fileInput, 'files', { value: [badFile], configurable: true })
+    fileInput.dispatchEvent(new Event('change'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(fake.fitBounds).not.toHaveBeenCalled()
+    expect(fake.easeTo).not.toHaveBeenCalled()
   })
 
   it('met à jour la source cartographique lors de l’ajout et de la suppression d’un POI et tolère une erreur du fond', () => {

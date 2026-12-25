@@ -20,6 +20,30 @@ export interface PoiFeatureCollection {
   features: PoiFeature[]
 }
 
+export type LngLatBoundsTuple = [[number, number], [number, number]]
+
+export function computePoiBounds(pois: PoiFeatureCollection): LngLatBoundsTuple | null {
+  if (pois.features.length === 0) return null
+
+  let minLng = Infinity
+  let minLat = Infinity
+  let maxLng = -Infinity
+  let maxLat = -Infinity
+
+  for (const feature of pois.features) {
+    const [lng, lat] = feature.geometry.coordinates
+    if (lng < minLng) minLng = lng
+    if (lat < minLat) minLat = lat
+    if (lng > maxLng) maxLng = lng
+    if (lat > maxLat) maxLat = lat
+  }
+
+  return [
+    [minLng, minLat],
+    [maxLng, maxLat],
+  ]
+}
+
 export interface RouteFeatureProperties {
   routeIndex: number
 }

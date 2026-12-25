@@ -2,13 +2,20 @@ import type { JSONContent } from '@tiptap/core'
 import { AttributionControl, Map as MapLibreMap, NavigationControl, Popup } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import {
+  computePoiBounds,
   derivePoiFeatureCollection,
   deriveRouteFeatureCollection,
+  type LngLatBoundsTuple,
   type PoiFeatureCollection,
   type RouteFeatureCollection,
 } from './map-data'
 
 export const DEFAULT_MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty'
+export const DEFAULT_MAP_CENTER: [number, number] = [0, 20]
+export const DEFAULT_MAP_ZOOM = 2
+export const SINGLE_POI_ZOOM = 12
+export const FIT_BOUNDS_PADDING = 48
+export const FIT_BOUNDS_MAX_ZOOM = 14
 export const ROUTE_SOURCE_ID = 'routes'
 export const ROUTE_LAYER_ID = 'routes-line'
 export const POI_SOURCE_ID = 'pois'
@@ -64,6 +71,15 @@ export interface PopupInstanceLike {
 
 export type MapPopupFactory = () => PopupInstanceLike
 
+export interface MapFitBoundsOptions {
+  padding?: number
+  maxZoom?: number
+}
+
+export interface MapUpdateOptions {
+  fit?: boolean
+}
+
 export interface MapInstanceLike {
   on(event: string, handler: (event?: unknown) => void): void
   on(event: string, layerId: string, handler: (event?: MapLayerEventLike) => void): void
@@ -74,6 +90,7 @@ export interface MapInstanceLike {
   addLayer(layer: MapLayerConfig): void
   addControl(control: unknown, position?: string): void
   easeTo?(options: { center: [number, number]; zoom: number }): void
+  fitBounds?(bounds: LngLatBoundsTuple, options?: MapFitBoundsOptions): void
   getCanvas?(): { style: { cursor: string } }
   remove(): void
 }
@@ -87,7 +104,8 @@ export interface MapViewOptions {
 }
 
 export interface MapView {
-  update(doc: JSONContent): void
+  update(doc: JSONContent, options?: MapUpdateOptions): void
+  fitToPois(): void
   destroy(): void
 }
 
@@ -95,8 +113,8 @@ const defaultMapFactory: MapViewFactory = (container, styleUrl) => {
   const map = new MapLibreMap({
     container,
     style: styleUrl,
-    center: [2.3522, 48.8566],
-    zoom: 5,
+    center: DEFAULT_MAP_CENTER,
+    zoom: DEFAULT_MAP_ZOOM,
     attributionControl: false,
   })
   map.addControl(new NavigationControl(), 'top-right')
@@ -162,6 +180,7 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
   } catch {
     return {
       update() {},
+      fitToPois() {},
       destroy() {},
     }
   }
@@ -169,6 +188,7 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
   let loaded = false
   let destroyed = false
   let interactionsBound = false
+  let pendingFit = false
   let activePopup: PopupInstanceLike | null = null
   let pendingPoiData: PoiFeatureCollection = {
     type: 'FeatureCollection',
@@ -177,6 +197,32 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
   let pendingRouteData: RouteFeatureCollection = {
     type: 'FeatureCollection',
     features: [],
+  }
+
+  const applyFitToPois = () => {
+    if (destroyed || !map) return
+    const { features } = pendingPoiData
+    if (features.length === 0) {
+      map.easeTo?.({ center: DEFAULT_MAP_CENTER, zoom: DEFAULT_MAP_ZOOM })
+      return
+    }
+    if (features.length === 1) {
+      map.easeTo?.({ center: features[0]!.geometry.coordinates, zoom: SINGLE_POI_ZOOM })
+      return
+    }
+    const bounds = computePoiBounds(pendingPoiData)
+    if (bounds) {
+      map.fitBounds?.(bounds, { padding: FIT_BOUNDS_PADDING, maxZoom: FIT_BOUNDS_MAX_ZOOM })
+    }
+  }
+
+  const requestFitToPois = () => {
+    if (destroyed) return
+    if (loaded) {
+      applyFitToPois()
+    } else {
+      pendingFit = true
+    }
   }
 
   const syncSources = () => {
@@ -323,22 +369,34 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
       map.on('mouseenter', POI_LAYER_ID, handlePointerEnter)
       map.on('mouseleave', POI_LAYER_ID, handlePointerLeave)
     }
+
+    if (pendingFit) {
+      pendingFit = false
+      applyFitToPois()
+    }
   }
 
   map.on('error', handleError)
   map.on('load', handleLoad)
 
   return {
-    update(doc: JSONContent) {
+    update(doc: JSONContent, updateOptions?: MapUpdateOptions) {
       pendingPoiData = derivePoiFeatureCollection(doc)
       pendingRouteData = deriveRouteFeatureCollection(doc)
       if (loaded && !destroyed) {
         syncSources()
       }
+      if (updateOptions?.fit) {
+        requestFitToPois()
+      }
+    },
+    fitToPois() {
+      requestFitToPois()
     },
     destroy() {
       if (destroyed) return
       destroyed = true
+      pendingFit = false
       activePopup?.remove()
       activePopup = null
       setCursor('')

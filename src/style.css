@@ -32,6 +32,12 @@ body {
   top: 1.5rem;
 }
 
+.map-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.75rem;
+}
+
 .map-container {
   height: 70vh;
   min-height: 420px;

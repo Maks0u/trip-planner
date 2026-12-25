@@ -200,13 +200,22 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
   editorPane.className = 'editor-pane'
   editorPane.append(toolbar, documentBar, documentError, documentWarning, form, editorContainer)
 
+  const mapToolbar = document.createElement('div')
+  mapToolbar.className = 'map-toolbar'
+
+  const fitPoisButton = document.createElement('button')
+  fitPoisButton.type = 'button'
+  fitPoisButton.className = 'btn'
+  fitPoisButton.textContent = 'Recadrer les POIs'
+  mapToolbar.appendChild(fitPoisButton)
+
   const mapContainer = document.createElement('div')
   mapContainer.className = 'map-container'
 
   const mapPane = document.createElement('section')
   mapPane.className = 'map-pane'
   mapPane.setAttribute('aria-label', 'Carte des POIs')
-  mapPane.appendChild(mapContainer)
+  mapPane.append(mapToolbar, mapContainer)
 
   const workspace = document.createElement('div')
   workspace.className = 'workspace'
@@ -252,7 +261,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
     persistDocument()
   }
   editor.on('update', handleEditorUpdate)
-  mapView.update(editor.getJSON())
+  mapView.update(editor.getJSON(), { fit: true })
   let editingPos: number | null = null
 
   const showError = (message: string) => {
@@ -507,7 +516,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
     titleField.input.value = result.value.title
     editor.commands.setContent(result.value.doc)
     persistDocument()
+    mapView.fitToPois()
     fileInput.value = ''
+  }
+
+  const handleFitPois = () => {
+    mapView.fitToPois()
   }
 
   for (const { button, handler } of actionListeners) {
@@ -524,6 +538,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
   cancelButton.addEventListener('click', handleCancel)
   form.addEventListener('submit', handleSubmit)
   editorContainer.addEventListener('click', handleEditorClick)
+  fitPoisButton.addEventListener('click', handleFitPois)
 
   return {
     editor,
@@ -542,6 +557,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
       cancelButton.removeEventListener('click', handleCancel)
       form.removeEventListener('submit', handleSubmit)
       editorContainer.removeEventListener('click', handleEditorClick)
+      fitPoisButton.removeEventListener('click', handleFitPois)
       editor.off('update', handleEditorUpdate)
       mapView.destroy()
       editor.destroy()

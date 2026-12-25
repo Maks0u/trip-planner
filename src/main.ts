@@ -7,4 +7,8 @@ if (!container) {
   throw new Error('Conteneur .app introuvable.')
 }
 
-mountApp(container)
+const rawStyleUrl: unknown = import.meta.env.VITE_MAP_STYLE_URL
+const styleUrl =
+  typeof rawStyleUrl === 'string' && rawStyleUrl.trim() !== '' ? rawStyleUrl.trim() : undefined
+
+mountApp(container, { styleUrl })

@@ -1,23 +1,32 @@
 import type { JSONContent } from '@tiptap/core'
 import { AttributionControl, Map as MapLibreMap, NavigationControl } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { derivePoiFeatureCollection, type PoiFeatureCollection } from './map-data'
+import {
+  derivePoiFeatureCollection,
+  deriveRouteFeatureCollection,
+  type PoiFeatureCollection,
+  type RouteFeatureCollection,
+} from './map-data'
 
 export const DEFAULT_MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty'
+export const ROUTE_SOURCE_ID = 'routes'
+export const ROUTE_LAYER_ID = 'routes-line'
 export const POI_SOURCE_ID = 'pois'
 export const POI_LAYER_ID = 'pois-circle'
 
+export type MapGeoJSONData = PoiFeatureCollection | RouteFeatureCollection
+
 export interface GeoJSONSourceLike {
-  setData(data: PoiFeatureCollection): void
+  setData(data: MapGeoJSONData): void
 }
 
 export interface MapInstanceLike {
   on(event: string, handler: (event?: unknown) => void): void
-  addSource(id: string, source: { type: 'geojson'; data: PoiFeatureCollection }): void
+  addSource(id: string, source: { type: 'geojson'; data: MapGeoJSONData }): void
   getSource(id: string): GeoJSONSourceLike | undefined
   addLayer(layer: {
     id: string
-    type: 'circle'
+    type: 'circle' | 'line'
     source: string
     paint?: Record<string, unknown>
   }): void
@@ -65,15 +74,23 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
   }
 
   let loaded = false
-  let pendingData: PoiFeatureCollection = {
+  let pendingPoiData: PoiFeatureCollection = {
+    type: 'FeatureCollection',
+    features: [],
+  }
+  let pendingRouteData: RouteFeatureCollection = {
     type: 'FeatureCollection',
     features: [],
   }
 
-  const syncSource = () => {
-    const source = map?.getSource(POI_SOURCE_ID)
-    if (source) {
-      source.setData(pendingData)
+  const syncSources = () => {
+    const routeSource = map?.getSource(ROUTE_SOURCE_ID)
+    if (routeSource) {
+      routeSource.setData(pendingRouteData)
+    }
+    const poiSource = map?.getSource(POI_SOURCE_ID)
+    if (poiSource) {
+      poiSource.setData(pendingPoiData)
     }
   }
 
@@ -84,10 +101,28 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
   map.on('load', () => {
     loaded = true
     if (!map) return
+    if (!map.getSource(ROUTE_SOURCE_ID)) {
+      map.addSource(ROUTE_SOURCE_ID, {
+        type: 'geojson',
+        data: pendingRouteData,
+      })
+      map.addLayer({
+        id: ROUTE_LAYER_ID,
+        type: 'line',
+        source: ROUTE_SOURCE_ID,
+        paint: {
+          'line-color': '#2563eb',
+          'line-width': 3,
+        },
+      })
+    } else {
+      map.getSource(ROUTE_SOURCE_ID)?.setData(pendingRouteData)
+    }
+
     if (!map.getSource(POI_SOURCE_ID)) {
       map.addSource(POI_SOURCE_ID, {
         type: 'geojson',
-        data: pendingData,
+        data: pendingPoiData,
       })
       map.addLayer({
         id: POI_LAYER_ID,
@@ -101,15 +136,16 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
         },
       })
     } else {
-      syncSource()
+      map.getSource(POI_SOURCE_ID)?.setData(pendingPoiData)
     }
   })
 
   return {
     update(doc: JSONContent) {
-      pendingData = derivePoiFeatureCollection(doc)
+      pendingPoiData = derivePoiFeatureCollection(doc)
+      pendingRouteData = deriveRouteFeatureCollection(doc)
       if (loaded) {
-        syncSource()
+        syncSources()
       }
     },
     destroy() {

@@ -1,8 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountApp } from './app'
 import {
+  DEFAULT_CACHE_TTL_MS,
   DEFAULT_NOMINATIM_URL,
+  GEOCODING_CACHE_STORAGE_KEY,
   createGeocodingService,
+  type GeocodingCacheStorage,
   type GeocodingResult,
 } from './geocoding'
 
@@ -11,11 +14,28 @@ function createFakeClock(start = 0) {
   const sleeps: number[] = []
   return {
     now: () => current,
+    advance: (ms: number) => {
+      current += ms
+    },
     sleep: async (ms: number) => {
       sleeps.push(ms)
       current += ms
     },
     sleeps,
+  }
+}
+
+function createMemoryStorage(): GeocodingCacheStorage & { data: Map<string, string> } {
+  const data = new Map<string, string>()
+  return {
+    data,
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => {
+      data.set(key, value)
+    },
+    removeItem: (key) => {
+      data.delete(key)
+    },
   }
 }
 
@@ -27,6 +47,10 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 describe('createGeocodingService', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+  })
+
   it('utilise Nominatim public par défaut', () => {
     const service = createGeocodingService({
       fetchImpl: vi.fn<typeof fetch>(),
@@ -141,17 +165,424 @@ describe('createGeocodingService', () => {
       expect(serverErrorResult.message).toContain('503')
     }
   })
+
+  it('persiste et réutilise les résultats après recréation du service sans requête réseau ni attente de throttle', async () => {
+    const storage = createMemoryStorage()
+    const clock1 = createFakeClock(1000)
+    const fetch1 = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse([{ display_name: 'Lyon, France', lat: '45.7578', lon: '4.8320' }]),
+      )
+
+    const service1 = createGeocodingService({
+      fetchImpl: fetch1,
+      now: clock1.now,
+      sleep: clock1.sleep,
+      storage,
+    })
+
+    const first = await service1.search('  Lyon  ')
+    expect(fetch1).toHaveBeenCalledTimes(1)
+    expect(first).toEqual({
+      ok: true,
+      fromCache: false,
+      results: [{ displayName: 'Lyon, France', lat: '45.7578', lng: '4.8320' }],
+    })
+
+    expect(GEOCODING_CACHE_STORAGE_KEY).toBe('trip-planner:geocoding-cache:v1')
+    expect(DEFAULT_CACHE_TTL_MS).toBe(24 * 60 * 60 * 1000)
+    const raw = storage.getItem(GEOCODING_CACHE_STORAGE_KEY)
+    expect(raw).not.toBeNull()
+    const parsed = JSON.parse(raw!) as Record<string, { results: GeocodingResult[]; cachedAt: number }>
+    expect(parsed[`${DEFAULT_NOMINATIM_URL}::lyon`]).toEqual({
+      results: [{ displayName: 'Lyon, France', lat: '45.7578', lng: '4.8320' }],
+      cachedAt: 1000,
+    })
+
+    // Simulation d'une fermeture/réouverture : nouvelle instance partageant le même storage
+    const clock2 = createFakeClock(1500)
+    const fetch2 = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse([{ display_name: 'Paris, France', lat: '48.8566', lon: '2.3522' }]),
+      )
+
+    const service2 = createGeocodingService({
+      fetchImpl: fetch2,
+      now: clock2.now,
+      sleep: clock2.sleep,
+      storage,
+    })
+
+    const reused = await service2.search('lyon')
+    expect(fetch2).not.toHaveBeenCalled()
+    expect(clock2.sleeps).toEqual([])
+    expect(reused).toEqual({
+      ok: true,
+      fromCache: true,
+      results: [{ displayName: 'Lyon, France', lat: '45.7578', lng: '4.8320' }],
+    })
+
+    // La lecture en cache ne consomme pas le throttle pour la requête suivante
+    const miss = await service2.search('Paris')
+    expect(fetch2).toHaveBeenCalledTimes(1)
+    expect(clock2.sleeps).toEqual([])
+    expect(miss).toEqual({
+      ok: true,
+      fromCache: false,
+      results: [{ displayName: 'Paris, France', lat: '48.8566', lng: '2.3522' }],
+    })
+  })
+
+  it('utilise window.localStorage par défaut pour réutiliser les résultats entre instances', async () => {
+    const clock1 = createFakeClock(100)
+    const fetch1 = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse([{ display_name: 'Bordeaux, France', lat: '44.8378', lon: '-0.5792' }]),
+      )
+    const service1 = createGeocodingService({
+      fetchImpl: fetch1,
+      now: clock1.now,
+      sleep: clock1.sleep,
+    })
+    await service1.search('Bordeaux')
+    expect(fetch1).toHaveBeenCalledTimes(1)
+
+    const clock2 = createFakeClock(200)
+    const fetch2 = vi.fn<typeof fetch>()
+    const service2 = createGeocodingService({
+      fetchImpl: fetch2,
+      now: clock2.now,
+      sleep: clock2.sleep,
+    })
+    const outcome = await service2.search('bordeaux')
+    expect(fetch2).not.toHaveBeenCalled()
+    expect(clock2.sleeps).toEqual([])
+    expect(outcome).toEqual({
+      ok: true,
+      fromCache: true,
+      results: [{ displayName: 'Bordeaux, France', lat: '44.8378', lng: '-0.5792' }],
+    })
+  })
+
+  it('isole strictement le cache persistant entre deux URLs de service après réouverture', async () => {
+    const storage = createMemoryStorage()
+    const urlA = 'https://service-a.example/search'
+    const urlB = 'https://service-b.example/search'
+    const clock = createFakeClock(0)
+
+    const fetchA = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse([{ display_name: 'Lyon (service A)', lat: '45.7500', lon: '4.8300' }]),
+      )
+    const serviceA = createGeocodingService({
+      baseUrl: urlA,
+      fetchImpl: fetchA,
+      now: clock.now,
+      sleep: clock.sleep,
+      storage,
+    })
+    expect(await serviceA.search('Lyon')).toEqual({
+      ok: true,
+      fromCache: false,
+      results: [{ displayName: 'Lyon (service A)', lat: '45.7500', lng: '4.8300' }],
+    })
+
+    // Réouverture sur service B : ne doit pas réutiliser le résultat de service A
+    const fetchB = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse([{ display_name: 'Lyon (service B)', lat: '45.7600', lon: '4.8400' }]),
+      )
+    const serviceB = createGeocodingService({
+      baseUrl: urlB,
+      fetchImpl: fetchB,
+      now: clock.now,
+      sleep: clock.sleep,
+      storage,
+    })
+    expect(await serviceB.search('Lyon')).toEqual({
+      ok: true,
+      fromCache: false,
+      results: [{ displayName: 'Lyon (service B)', lat: '45.7600', lng: '4.8400' }],
+    })
+    expect(fetchB).toHaveBeenCalledTimes(1)
+    expect(String(fetchB.mock.calls[0]?.[0])).toContain(urlB)
+
+    // Réouverture sur service A puis service B : chacun retrouve ses propres résultats sans réseau
+    const noopFetch = vi.fn<typeof fetch>()
+    const reopenedA = createGeocodingService({
+      baseUrl: urlA,
+      fetchImpl: noopFetch,
+      now: clock.now,
+      sleep: clock.sleep,
+      storage,
+    })
+    expect(await reopenedA.search('lyon')).toEqual({
+      ok: true,
+      fromCache: true,
+      results: [{ displayName: 'Lyon (service A)', lat: '45.7500', lng: '4.8300' }],
+    })
+
+    const reopenedB = createGeocodingService({
+      baseUrl: urlB,
+      fetchImpl: noopFetch,
+      now: clock.now,
+      sleep: clock.sleep,
+      storage,
+    })
+    expect(await reopenedB.search('lyon')).toEqual({
+      ok: true,
+      fromCache: true,
+      results: [{ displayName: 'Lyon (service B)', lat: '45.7600', lng: '4.8400' }],
+    })
+    expect(noopFetch).not.toHaveBeenCalled()
+  })
+
+  it('ignore une entrée expirée après dépassement de cacheTtlMs et rafraîchit le cache', async () => {
+    const storage = createMemoryStorage()
+    const clock = createFakeClock(1000)
+    const ttl = 5000
+
+    const fetch1 = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse([{ display_name: 'Lyon (v1)', lat: '45.7578', lon: '4.8320' }]),
+      )
+    const service1 = createGeocodingService({
+      fetchImpl: fetch1,
+      now: clock.now,
+      sleep: clock.sleep,
+      storage,
+      cacheTtlMs: ttl,
+    })
+    await service1.search('Lyon')
+    expect(fetch1).toHaveBeenCalledTimes(1)
+
+    // Avant expiration : toujours servi depuis le cache
+    clock.advance(ttl - 1)
+    const fetch2 = vi.fn<typeof fetch>()
+    const service2 = createGeocodingService({
+      fetchImpl: fetch2,
+      now: clock.now,
+      sleep: clock.sleep,
+      storage,
+      cacheTtlMs: ttl,
+    })
+    expect(await service2.search('Lyon')).toEqual({
+      ok: true,
+      fromCache: true,
+      results: [{ displayName: 'Lyon (v1)', lat: '45.7578', lng: '4.8320' }],
+    })
+    expect(fetch2).not.toHaveBeenCalled()
+
+    // À expiration : nouvelle requête réseau et rafraîchissement de cachedAt
+    clock.advance(1)
+    const fetch3 = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse([{ display_name: 'Lyon (v2)', lat: '45.7590', lon: '4.8350' }]),
+      )
+    const service3 = createGeocodingService({
+      fetchImpl: fetch3,
+      now: clock.now,
+      sleep: clock.sleep,
+      storage,
+      cacheTtlMs: ttl,
+    })
+    expect(await service3.search('Lyon')).toEqual({
+      ok: true,
+      fromCache: false,
+      results: [{ displayName: 'Lyon (v2)', lat: '45.7590', lng: '4.8350' }],
+    })
+    expect(fetch3).toHaveBeenCalledTimes(1)
+
+    const updated = JSON.parse(storage.getItem(GEOCODING_CACHE_STORAGE_KEY)!) as Record<
+      string,
+      { results: GeocodingResult[]; cachedAt: number }
+    >
+    expect(updated[`${DEFAULT_NOMINATIM_URL}::lyon`]).toEqual({
+      results: [{ displayName: 'Lyon (v2)', lat: '45.7590', lng: '4.8350' }],
+      cachedAt: 6000,
+    })
+
+    // Après rafraîchissement : la nouvelle entrée est réutilisée sans requête réseau
+    clock.advance(500)
+    const fetch4 = vi.fn<typeof fetch>()
+    const service4 = createGeocodingService({
+      fetchImpl: fetch4,
+      now: clock.now,
+      sleep: clock.sleep,
+      storage,
+      cacheTtlMs: ttl,
+    })
+    expect(await service4.search('Lyon')).toEqual({
+      ok: true,
+      fromCache: true,
+      results: [{ displayName: 'Lyon (v2)', lat: '45.7590', lng: '4.8350' }],
+    })
+    expect(fetch4).not.toHaveBeenCalled()
+  })
+
+  it('tolère un storage corrompu, invalide, plein ou indisponible sans bloquer la recherche', async () => {
+    const clock = createFakeClock(0)
+
+    // JSON corrompu
+    const corruptedStorage = createMemoryStorage()
+    corruptedStorage.setItem(GEOCODING_CACHE_STORAGE_KEY, '{invalid-json')
+    const corruptedFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse([{ display_name: 'Nantes, France', lat: '47.2184', lon: '-1.5536' }]),
+      )
+    const corruptedService = createGeocodingService({
+      fetchImpl: corruptedFetch,
+      now: clock.now,
+      sleep: clock.sleep,
+      storage: corruptedStorage,
+    })
+    expect(await corruptedService.search('Nantes')).toEqual({
+      ok: true,
+      fromCache: false,
+      results: [{ displayName: 'Nantes, France', lat: '47.2184', lng: '-1.5536' }],
+    })
+    expect(corruptedFetch).toHaveBeenCalledTimes(1)
+
+    // Structure invalide ou entrée malformée
+    const malformedStorage = createMemoryStorage()
+    malformedStorage.setItem(
+      GEOCODING_CACHE_STORAGE_KEY,
+      JSON.stringify({
+        [`${DEFAULT_NOMINATIM_URL}::nantes`]: { cachedAt: 'nope', results: [] },
+        [`${DEFAULT_NOMINATIM_URL}::lille`]: { cachedAt: 0, results: [{ displayName: 123 }] },
+      }),
+    )
+    const malformedFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse([{ display_name: 'Nantes, France', lat: '47.2184', lon: '-1.5536' }]),
+      )
+    const malformedService = createGeocodingService({
+      fetchImpl: malformedFetch,
+      now: clock.now,
+      sleep: clock.sleep,
+      storage: malformedStorage,
+    })
+    expect(await malformedService.search('Nantes')).toEqual({
+      ok: true,
+      fromCache: false,
+      results: [{ displayName: 'Nantes, France', lat: '47.2184', lng: '-1.5536' }],
+    })
+
+    // QuotaExceededError lors de setItem
+    const quotaStorage: GeocodingCacheStorage = {
+      getItem: () => null,
+      setItem: () => {
+        throw new DOMException('Quota exceeded', 'QuotaExceededError')
+      },
+      removeItem: () => {},
+    }
+    const quotaFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse([{ display_name: 'Lille, France', lat: '50.6292', lon: '3.0573' }]),
+      )
+    const quotaService = createGeocodingService({
+      fetchImpl: quotaFetch,
+      now: clock.now,
+      sleep: clock.sleep,
+      storage: quotaStorage,
+    })
+    expect(await quotaService.search('Lille')).toEqual({
+      ok: true,
+      fromCache: false,
+      results: [{ displayName: 'Lille, France', lat: '50.6292', lng: '3.0573' }],
+    })
+    // Le cache mémoire reste opérationnel pour la session
+    expect(await quotaService.search('Lille')).toEqual({
+      ok: true,
+      fromCache: true,
+      results: [{ displayName: 'Lille, France', lat: '50.6292', lng: '3.0573' }],
+    })
+    expect(quotaFetch).toHaveBeenCalledTimes(1)
+
+    // Storage qui lève sur getItem / setItem / removeItem
+    const unavailableStorage: GeocodingCacheStorage = {
+      getItem: () => {
+        throw new Error('SecurityError')
+      },
+      setItem: () => {
+        throw new Error('SecurityError')
+      },
+      removeItem: () => {
+        throw new Error('SecurityError')
+      },
+    }
+    const unavailableFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse([{ display_name: 'Nice, France', lat: '43.7102', lon: '7.2620' }]),
+      )
+    const unavailableService = createGeocodingService({
+      fetchImpl: unavailableFetch,
+      now: clock.now,
+      sleep: clock.sleep,
+      storage: unavailableStorage,
+    })
+    expect(await unavailableService.search('Nice')).toEqual({
+      ok: true,
+      fromCache: false,
+      results: [{ displayName: 'Nice, France', lat: '43.7102', lng: '7.2620' }],
+    })
+
+    // storage: null désactive la persistance
+    const nullFetch1 = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse([{ display_name: 'Marseille, France', lat: '43.2965', lon: '5.3698' }]),
+      )
+    const nullService1 = createGeocodingService({
+      fetchImpl: nullFetch1,
+      now: clock.now,
+      sleep: clock.sleep,
+      storage: null,
+    })
+    await nullService1.search('Marseille')
+    expect(window.localStorage.getItem(GEOCODING_CACHE_STORAGE_KEY)).toBeNull()
+
+    const nullFetch2 = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse([{ display_name: 'Marseille, France', lat: '43.2965', lon: '5.3698' }]),
+      )
+    const nullService2 = createGeocodingService({
+      fetchImpl: nullFetch2,
+      now: clock.now,
+      sleep: clock.sleep,
+      storage: null,
+    })
+    expect((await nullService2.search('Marseille')).ok).toBe(true)
+    expect(nullFetch2).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('Recherche de lieu dans le formulaire POI', () => {
   let root: HTMLDivElement | undefined
   let destroy: (() => void) | undefined
 
+  beforeEach(() => {
+    window.localStorage.clear()
+  })
+
   afterEach(() => {
     destroy?.()
     destroy = undefined
     root?.remove()
     root = undefined
+    window.localStorage.clear()
   })
 
   function setup(fetchImpl: typeof fetch) {
@@ -315,5 +746,81 @@ describe('Recherche de lieu dans le formulaire POI', () => {
     await flushAsync()
     expect(fetchImpl).toHaveBeenCalledTimes(2)
     expect(String(fetchImpl.mock.calls[1]?.[0])).toContain('https://custom-nominatim.example/search')
+  })
+
+  it('garde le cache distinct du document et ne supprime aucun POI lors de la perte ou de l’expiration du cache', async () => {
+    const storage = createMemoryStorage()
+    const clock = createFakeClock(1000)
+    const fetch1 = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse([{ display_name: 'Gare de Lyon, Paris', lat: '48.8443', lon: '2.3744' }]),
+      )
+
+    const root1 = document.createElement('div')
+    document.body.appendChild(root1)
+    const app1 = mountApp(root1, {
+      geocoding: {
+        fetchImpl: fetch1,
+        now: clock.now,
+        sleep: clock.sleep,
+        storage,
+        cacheTtlMs: 2000,
+      },
+    })
+
+    root1.querySelector<HTMLButtonElement>('button[type="button"]')!.click()
+    const form1 = root1.querySelector<HTMLFormElement>('form.poi-form')!
+    form1.querySelector<HTMLInputElement>('input[name="search"]')!.value = 'Gare de Lyon'
+    clickSearch(form1)
+    await flushAsync()
+    form1.querySelector<HTMLButtonElement>('.poi-search-result')!.click()
+    form1.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+
+    const docWithPoi = app1.editor.getJSON()
+    expect(docWithPoi.content?.[0]?.content?.find((node) => node.type === 'poi')).toEqual({
+      type: 'poi',
+      attrs: { label: 'Gare de Lyon, Paris', lat: '48.8443', lng: '2.3744' },
+    })
+    // Seule la clé dédiée au cache de recherche est écrite dans storage
+    expect(Array.from(storage.data.keys())).toEqual([GEOCODING_CACHE_STORAGE_KEY])
+
+    // Expiration et perte du cache : le POI déjà inséré reste intact
+    clock.advance(3000)
+    storage.removeItem(GEOCODING_CACHE_STORAGE_KEY)
+    expect(app1.editor.getJSON()).toEqual(docWithPoi)
+
+    app1.destroy()
+    root1.remove()
+
+    // Réouverture avec un cache corrompu : le document contenant le POI n'est pas affecté
+    storage.setItem(GEOCODING_CACHE_STORAGE_KEY, '{corrupted')
+    const fetch2 = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse([{ display_name: 'Gare de Lyon, Paris (MAJ)', lat: '48.8443', lon: '2.3744' }]),
+      )
+    root = document.createElement('div')
+    document.body.appendChild(root)
+    const app2 = mountApp(root, {
+      geocoding: {
+        fetchImpl: fetch2,
+        now: clock.now,
+        sleep: clock.sleep,
+        storage,
+        cacheTtlMs: 2000,
+      },
+    })
+    destroy = app2.destroy
+    app2.editor.commands.setContent(docWithPoi)
+
+    root.querySelector<HTMLButtonElement>('button[type="button"]')!.click()
+    const form2 = root.querySelector<HTMLFormElement>('form.poi-form')!
+    form2.querySelector<HTMLInputElement>('input[name="search"]')!.value = 'Gare de Lyon'
+    clickSearch(form2)
+    await flushAsync()
+
+    expect(fetch2).toHaveBeenCalledTimes(1)
+    expect(app2.editor.getJSON()).toEqual(docWithPoi)
   })
 })

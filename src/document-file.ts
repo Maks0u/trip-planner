@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/core'
+import { isJsonObject } from './json'
 
 export const DOCUMENT_FORMAT_VERSION = 1
 
@@ -13,6 +14,12 @@ export type ParseResult =
   | { ok: false; error: string }
 
 const ROOT_KEYS = new Set(['title', 'version', 'doc'])
+const TYPE_CONTENT_KEYS = new Set(['type', 'content'])
+const HEADING_KEYS = new Set(['type', 'attrs', 'content'])
+const HEADING_ATTR_KEYS = new Set(['level'])
+const TEXT_KEYS = new Set(['type', 'text', 'marks'])
+const MARK_KEYS = new Set(['type'])
+const POI_NODE_KEYS = new Set(['type', 'attrs'])
 const MARK_TYPES = new Set(['bold', 'italic'])
 const POI_ATTR_KEYS = new Set(['label', 'lat', 'lng'])
 const ALLOWED_HEADING_LEVELS = new Set([2, 3])
@@ -29,7 +36,7 @@ export function parseDocumentFile(raw: string): ParseResult {
     return { ok: false, error: 'Le fichier ne contient pas un JSON valide.' }
   }
 
-  if (!isPlainObject(parsed)) {
+  if (!isJsonObject(parsed)) {
     return { ok: false, error: 'Le fichier doit contenir un objet JSON à la racine.' }
   }
 
@@ -88,10 +95,6 @@ export function isDocumentDirty(title: string, doc: JSONContent): boolean {
   return true
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function findUnknownKey(record: Record<string, unknown>, allowed: Set<string>): string | null {
   for (const key of Object.keys(record)) {
     if (!allowed.has(key)) {
@@ -102,11 +105,11 @@ function findUnknownKey(record: Record<string, unknown>, allowed: Set<string>): 
 }
 
 function validateDocNode(node: unknown): string | null {
-  if (!isPlainObject(node) || node.type !== 'doc') {
+  if (!isJsonObject(node) || node.type !== 'doc') {
     return 'Le champ « doc » doit être un objet ProseMirror de type « doc ».'
   }
 
-  const unknownKey = findUnknownKey(node, new Set(['type', 'content']))
+  const unknownKey = findUnknownKey(node, TYPE_CONTENT_KEYS)
   if (unknownKey !== null) {
     return `Clé non prise en charge sur « doc » : « ${unknownKey} ».`
   }
@@ -126,7 +129,7 @@ function validateDocNode(node: unknown): string | null {
 }
 
 function validateBlockNode(node: unknown): string | null {
-  if (!isPlainObject(node) || typeof node.type !== 'string') {
+  if (!isJsonObject(node) || typeof node.type !== 'string') {
     return 'Nœud de bloc invalide dans le document.'
   }
 
@@ -143,7 +146,7 @@ function validateBlockNode(node: unknown): string | null {
 }
 
 function validateParagraphNode(node: Record<string, unknown>): string | null {
-  const unknownKey = findUnknownKey(node, new Set(['type', 'content']))
+  const unknownKey = findUnknownKey(node, TYPE_CONTENT_KEYS)
   if (unknownKey !== null) {
     return `Clé non prise en charge sur « paragraph » : « ${unknownKey} ».`
   }
@@ -152,16 +155,16 @@ function validateParagraphNode(node: Record<string, unknown>): string | null {
 }
 
 function validateHeadingNode(node: Record<string, unknown>): string | null {
-  const unknownKey = findUnknownKey(node, new Set(['type', 'attrs', 'content']))
+  const unknownKey = findUnknownKey(node, HEADING_KEYS)
   if (unknownKey !== null) {
     return `Clé non prise en charge sur « heading » : « ${unknownKey} ».`
   }
 
-  if (!isPlainObject(node.attrs)) {
+  if (!isJsonObject(node.attrs)) {
     return 'Le nœud « heading » doit contenir un objet « attrs » avec un niveau pris en charge.'
   }
 
-  const unknownAttr = findUnknownKey(node.attrs, new Set(['level']))
+  const unknownAttr = findUnknownKey(node.attrs, HEADING_ATTR_KEYS)
   if (unknownAttr !== null) {
     return `Attribut non pris en charge sur « heading » : « ${unknownAttr} ».`
   }
@@ -174,7 +177,7 @@ function validateHeadingNode(node: Record<string, unknown>): string | null {
 }
 
 function validateBulletListNode(node: Record<string, unknown>): string | null {
-  const unknownKey = findUnknownKey(node, new Set(['type', 'content']))
+  const unknownKey = findUnknownKey(node, TYPE_CONTENT_KEYS)
   if (unknownKey !== null) {
     return `Clé non prise en charge sur « bulletList » : « ${unknownKey} ».`
   }
@@ -194,11 +197,11 @@ function validateBulletListNode(node: Record<string, unknown>): string | null {
 }
 
 function validateListItemNode(node: unknown): string | null {
-  if (!isPlainObject(node) || node.type !== 'listItem') {
+  if (!isJsonObject(node) || node.type !== 'listItem') {
     return 'Une liste à puces ne peut contenir que des nœuds « listItem ».'
   }
 
-  const unknownKey = findUnknownKey(node, new Set(['type', 'content']))
+  const unknownKey = findUnknownKey(node, TYPE_CONTENT_KEYS)
   if (unknownKey !== null) {
     return `Clé non prise en charge sur « listItem » : « ${unknownKey} ».`
   }
@@ -208,7 +211,7 @@ function validateListItemNode(node: unknown): string | null {
   }
 
   const onlyChild = node.content[0]
-  if (!isPlainObject(onlyChild) || onlyChild.type !== 'paragraph') {
+  if (!isJsonObject(onlyChild) || onlyChild.type !== 'paragraph') {
     return 'Chaque élément de liste doit contenir uniquement un paragraphe (listes imbriquées non prises en charge).'
   }
 
@@ -235,7 +238,7 @@ function validateOptionalInlineContent(content: unknown, parentType: string): st
 }
 
 function validateInlineNode(node: unknown): string | null {
-  if (!isPlainObject(node) || typeof node.type !== 'string') {
+  if (!isJsonObject(node) || typeof node.type !== 'string') {
     return 'Nœud en ligne invalide dans le document.'
   }
 
@@ -250,7 +253,7 @@ function validateInlineNode(node: unknown): string | null {
 }
 
 function validateTextNode(node: Record<string, unknown>): string | null {
-  const unknownKey = findUnknownKey(node, new Set(['type', 'text', 'marks']))
+  const unknownKey = findUnknownKey(node, TEXT_KEYS)
   if (unknownKey !== null) {
     return `Clé non prise en charge sur « text » : « ${unknownKey} ».`
   }
@@ -265,11 +268,11 @@ function validateTextNode(node: Record<string, unknown>): string | null {
     }
 
     for (const mark of node.marks) {
-      if (!isPlainObject(mark) || typeof mark.type !== 'string') {
+      if (!isJsonObject(mark) || typeof mark.type !== 'string') {
         return 'Marque invalide dans le document.'
       }
 
-      const unknownMarkKey = findUnknownKey(mark, new Set(['type']))
+      const unknownMarkKey = findUnknownKey(mark, MARK_KEYS)
       if (unknownMarkKey !== null) {
         return `Clé non prise en charge sur la marque « ${mark.type} » : « ${unknownMarkKey} ».`
       }
@@ -284,7 +287,7 @@ function validateTextNode(node: Record<string, unknown>): string | null {
 }
 
 function validatePoiNode(node: Record<string, unknown>): string | null {
-  const unknownKey = findUnknownKey(node, new Set(['type', 'attrs']))
+  const unknownKey = findUnknownKey(node, POI_NODE_KEYS)
   if (unknownKey !== null) {
     return `Clé non prise en charge sur « poi » : « ${unknownKey} ».`
   }
@@ -293,7 +296,7 @@ function validatePoiNode(node: Record<string, unknown>): string | null {
     return null
   }
 
-  if (!isPlainObject(node.attrs)) {
+  if (!isJsonObject(node.attrs)) {
     return 'Le champ « attrs » d’un nœud « poi » doit être un objet.'
   }
 

@@ -1,4 +1,5 @@
 import { InputRule, Node, PasteRule } from '@tiptap/core'
+import type { NodeType } from '@tiptap/pm/model'
 
 const POI_INPUT_REGEX = /\[([^\]]*)\]\(geo:([^,)]*),([^)]*)\)$/
 const POI_PASTE_REGEX = /\[([^\]]*)\]\(geo:([^,)]*),([^)]*)\)/g
@@ -21,6 +22,15 @@ export function formatPoiText(label: string, lat: string, lng: string): string {
     return `(${lat}, ${lng})`
   }
   return 'POI'
+}
+
+function createGeoSyntaxHandler(nodeType: NodeType): InputRule['handler'] {
+  return ({ state, range, match }) => {
+    const [, label, lat, lng] = match
+    const attrs: PoiAttrs = { label, lat, lng }
+    const node = nodeType.create(attrs)
+    state.tr.replaceWith(range.from, range.to, node)
+  }
 }
 
 export const PoiNode = Node.create({
@@ -75,11 +85,7 @@ export const PoiNode = Node.create({
     return [
       new InputRule({
         find: POI_INPUT_REGEX,
-        handler: ({ state, range, match }) => {
-          const [, label, lat, lng] = match
-          const node = this.type.create({ label, lat, lng })
-          state.tr.replaceWith(range.from, range.to, node)
-        },
+        handler: createGeoSyntaxHandler(this.type),
       }),
     ]
   },
@@ -88,11 +94,7 @@ export const PoiNode = Node.create({
     return [
       new PasteRule({
         find: POI_PASTE_REGEX,
-        handler: ({ state, range, match }) => {
-          const [, label, lat, lng] = match
-          const node = this.type.create({ label, lat, lng })
-          state.tr.replaceWith(range.from, range.to, node)
-        },
+        handler: createGeoSyntaxHandler(this.type),
       }),
     ]
   },

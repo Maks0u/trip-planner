@@ -1,6 +1,33 @@
 # Trip Planner
 
-Application web statique permettant de rédiger un document de voyage dans un éditeur TipTap (tranche initiale : édition d'un paragraphe dans un document vierge).
+Application web statique permettant de préparer un voyage dans un document enrichi de POIs et d’itinéraires affichés sur une carte.
+
+## Fonctionnalités
+
+- Rédaction riche avec TipTap : titres, gras, italique, listes à puces, annuler et rétablir.
+- Insertion et modification de POIs avec un libellé et des coordonnées, affichés sur la carte avec regroupement en clusters et consultation en lecture seule.
+- Tracé des itinéraires sur la carte à partir des POIs organisés en listes à puces.
+- Import et export du document au format JSON.
+- Sauvegarde automatique dans le stockage local du navigateur et restauration après rechargement.
+- Recherche de lieux avec Nominatim pour renseigner les POIs dans le formulaire.
+
+## Fond de carte
+
+Par défaut, MapLibre utilise le style OpenFreeMap Liberty (`https://tiles.openfreemap.org/styles/liberty`), défini par `DEFAULT_MAP_STYLE_URL` dans `src/map-view.ts`.
+
+Pour changer le fond de carte sans refonte, définissez `VITE_MAP_STYLE_URL` avec l’URL d’un style compatible MapLibre. Par exemple, dans `.env.production` :
+
+```dotenv
+VITE_MAP_STYLE_URL=https://example.com/styles/mon-style.json
+```
+
+Vous pouvez également fournir cette variable d’environnement au moment du build :
+
+```bash
+VITE_MAP_STYLE_URL=https://example.com/styles/mon-style.json npm run build
+```
+
+Comme les variables `VITE_*` sont incorporées par Vite au moment du build, toute modification de cette variable nécessite un nouveau build puis un redéploiement de `dist/`. Il n’existe pas de réglage d’interface permettant de changer le fond de carte à l’exécution dans un build déjà publié.
 
 ## Prérequis
 

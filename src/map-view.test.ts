@@ -434,7 +434,7 @@ describe('createMapView', () => {
     expect(pointLayer?.filter).toEqual(['!', ['has', 'point_count']])
   })
 
-  it('affiche une popup en lecture seule au clic sur un marqueur et échappe les caractères HTML spéciaux', () => {
+  it('affiche une popup en lecture seule au clic sur un POI et échappe les caractères HTML spéciaux', () => {
     const fake = createFakeMap()
     const popups: RecordedPopup[] = []
     const container = document.createElement('div')

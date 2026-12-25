@@ -1,10 +1,15 @@
 import type { JSONContent } from '@tiptap/core'
+import {
+  LATITUDE_MAX,
+  LATITUDE_MIN,
+  LONGITUDE_MAX,
+  LONGITUDE_MIN,
+  parseCoordinate,
+} from './coordinates'
+import { collectDocumentNodes } from './document-traversal'
+import type { PoiAttrs } from './poi'
 
-export interface PoiFeatureProperties {
-  label: string
-  lat: string
-  lng: string
-}
+export type PoiFeatureProperties = PoiAttrs
 
 export interface PoiFeature {
   type: 'Feature'
@@ -62,28 +67,16 @@ export interface RouteFeatureCollection {
   features: RouteFeature[]
 }
 
-const NUMERIC_PATTERN = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i
-
-function parseCoordinate(raw: unknown, min: number, max: number): number | null {
-  if (typeof raw !== 'string') return null
-  const trimmed = raw.trim()
-  if (trimmed === '' || !NUMERIC_PATTERN.test(trimmed)) return null
-  const value = Number(trimmed)
-  if (!Number.isFinite(value) || value < min || value > max) return null
-  return value
-}
-
 function extractPoiCoordinates(node: JSONContent): [number, number] | null {
-  const lat = parseCoordinate(node.attrs?.lat, -90, 90)
-  const lng = parseCoordinate(node.attrs?.lng, -180, 180)
+  const lat = parseCoordinate(node.attrs?.lat, LATITUDE_MIN, LATITUDE_MAX)
+  const lng = parseCoordinate(node.attrs?.lng, LONGITUDE_MIN, LONGITUDE_MAX)
   if (lat === null || lng === null) return null
   return [lng, lat]
 }
 
-function collectPoiFeatures(node: JSONContent | undefined, features: PoiFeature[]): void {
-  if (!node) return
-
-  if (node.type === 'poi') {
+export function derivePoiFeatureCollection(doc: JSONContent): PoiFeatureCollection {
+  const features: PoiFeature[] = []
+  for (const node of collectDocumentNodes(doc, 'poi')) {
     const rawLat = typeof node.attrs?.lat === 'string' ? node.attrs.lat : ''
     const rawLng = typeof node.attrs?.lng === 'string' ? node.attrs.lng : ''
     const coordinates = extractPoiCoordinates(node)
@@ -101,49 +94,7 @@ function collectPoiFeatures(node: JSONContent | undefined, features: PoiFeature[
         },
       })
     }
-    return
   }
-
-  if (Array.isArray(node.content)) {
-    for (const child of node.content) {
-      collectPoiFeatures(child, features)
-    }
-  }
-}
-
-function collectPoiNodes(node: JSONContent | undefined, pois: JSONContent[]): void {
-  if (!node) return
-
-  if (node.type === 'poi') {
-    pois.push(node)
-    return
-  }
-
-  if (Array.isArray(node.content)) {
-    for (const child of node.content) {
-      collectPoiNodes(child, pois)
-    }
-  }
-}
-
-function collectBulletLists(node: JSONContent | undefined, lists: JSONContent[]): void {
-  if (!node) return
-
-  if (node.type === 'bulletList') {
-    lists.push(node)
-    return
-  }
-
-  if (Array.isArray(node.content)) {
-    for (const child of node.content) {
-      collectBulletLists(child, lists)
-    }
-  }
-}
-
-export function derivePoiFeatureCollection(doc: JSONContent): PoiFeatureCollection {
-  const features: PoiFeature[] = []
-  collectPoiFeatures(doc, features)
   return {
     type: 'FeatureCollection',
     features,
@@ -151,15 +102,13 @@ export function derivePoiFeatureCollection(doc: JSONContent): PoiFeatureCollecti
 }
 
 export function deriveRouteFeatureCollection(doc: JSONContent): RouteFeatureCollection {
-  const lists: JSONContent[] = []
-  collectBulletLists(doc, lists)
+  const lists = collectDocumentNodes(doc, 'bulletList')
 
   const features: RouteFeature[] = []
   let routeIndex = 0
 
   for (const list of lists) {
-    const pois: JSONContent[] = []
-    collectPoiNodes(list, pois)
+    const pois = collectDocumentNodes(list, 'poi')
     if (pois.length === 0) continue
 
     const currentRouteIndex = routeIndex++

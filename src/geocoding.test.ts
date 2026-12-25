@@ -78,6 +78,24 @@ describe('createGeocodingService', () => {
     expect(clock.sleeps).toEqual([1000])
   })
 
+  it('partage la requête en vol de deux recherches identiques rapprochées', async () => {
+    const clock = createFakeClock(0)
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () =>
+      jsonResponse([{ display_name: 'Lyon, France', lat: '45.7578', lon: '4.8320' }]),
+    )
+    const service = createGeocodingService({
+      fetchImpl,
+      now: clock.now,
+      sleep: clock.sleep,
+      storage: null,
+    })
+
+    const [first, second] = await Promise.all([service.search('Lyon'), service.search('lyon')])
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(first).toEqual(second)
+  })
+
   it('réutilise le cache de session pour une même requête et isole le cache par URL de service', async () => {
     const clock = createFakeClock(0)
     const fetchImpl = vi
@@ -164,6 +182,37 @@ describe('createGeocodingService', () => {
       expect(serverErrorResult.kind).toBe('http')
       expect(serverErrorResult.message).toContain('503')
     }
+  })
+
+  it('produit la même erreur pour une réponse JSON invalide ou non tableau', async () => {
+    const malformedFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response('{invalide', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    const malformedService = createGeocodingService({
+      fetchImpl: malformedFetch,
+      storage: null,
+      minIntervalMs: 0,
+    })
+    const nonArrayFetch = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({}))
+    const nonArrayService = createGeocodingService({
+      fetchImpl: nonArrayFetch,
+      storage: null,
+      minIntervalMs: 0,
+    })
+
+    const malformed = await malformedService.search('Lyon')
+    const nonArray = await nonArrayService.search('Lyon')
+
+    expect(malformed).toEqual(nonArray)
+    expect(malformed).toEqual({
+      ok: false,
+      kind: 'invalid-response',
+      message:
+        'La réponse du service de recherche est invalide. Vous pouvez saisir les coordonnées manuellement.',
+    })
   })
 
   it('persiste et réutilise les résultats après recréation du service sans requête réseau ni attente de throttle', async () => {
@@ -427,6 +476,28 @@ describe('createGeocodingService', () => {
     expect(fetch4).not.toHaveBeenCalled()
   })
 
+  it('conserve le changement d’URL en mémoire quand le stockage est indisponible', () => {
+    const unavailableStorage: GeocodingCacheStorage = {
+      getItem: () => {
+        throw new DOMException('Blocked', 'SecurityError')
+      },
+      setItem: () => {
+        throw new DOMException('Blocked', 'SecurityError')
+      },
+      removeItem: () => {
+        throw new DOMException('Blocked', 'SecurityError')
+      },
+    }
+    const service = createGeocodingService({
+      fetchImpl: vi.fn<typeof fetch>(),
+      storage: unavailableStorage,
+    })
+    const customUrl = 'https://custom-nominatim.example/search'
+
+    expect(() => service.setBaseUrl(customUrl)).not.toThrow()
+    expect(service.getBaseUrl()).toBe(customUrl)
+  })
+
   it('tolère un storage corrompu, invalide, plein ou indisponible sans bloquer la recherche', async () => {
     const clock = createFakeClock(0)
 
@@ -585,7 +656,11 @@ describe('Recherche de lieu dans le formulaire POI', () => {
     window.localStorage.clear()
   })
 
-  function setup(fetchImpl: typeof fetch) {
+  function setup(fetchImpl: typeof fetch, storage?: GeocodingCacheStorage | null) {
+    destroy?.()
+    destroy = undefined
+    root?.remove()
+    root = undefined
     const clock = createFakeClock(0)
     root = document.createElement('div')
     document.body.appendChild(root)
@@ -594,6 +669,7 @@ describe('Recherche de lieu dans le formulaire POI', () => {
         fetchImpl,
         now: clock.now,
         sleep: clock.sleep,
+        storage,
       },
     })
     destroy = app.destroy
@@ -717,6 +793,132 @@ describe('Recherche de lieu dans le formulaire POI', () => {
     )
     expect(link).not.toBeNull()
     expect(form.textContent).toContain('© OpenStreetMap')
+    expect(form.textContent).toContain('licence ODbL')
+  })
+
+  it('restaure l’URL personnalisée après un nouveau montage avec le stockage injecté', () => {
+    const storage = createMemoryStorage()
+    const customUrl = 'https://custom-nominatim.example/search'
+    const first = setup(vi.fn<typeof fetch>(), storage)
+    const firstUrlInput = first.form.querySelector<HTMLInputElement>('input[name="geocodingUrl"]')!
+
+    firstUrlInput.value = customUrl
+    firstUrlInput.dispatchEvent(new Event('change', { bubbles: true }))
+
+    const second = setup(vi.fn<typeof fetch>(), storage)
+    expect(second.form.querySelector<HTMLInputElement>('input[name="geocodingUrl"]')!.value).toBe(
+      customUrl,
+    )
+  })
+
+  it.each([
+    {
+      state: 'résultats',
+      body: [{ display_name: 'Lyon (public)', lat: '45.7578', lon: '4.8320' }],
+    },
+    { state: 'message', body: [] },
+  ])('efface les $state de recherche quand l’URL du service change', async ({ body }) => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(body))
+    const { form } = setup(fetchImpl)
+    const searchInput = form.querySelector<HTMLInputElement>('input[name="search"]')!
+    const urlInput = form.querySelector<HTMLInputElement>('input[name="geocodingUrl"]')!
+    const results = form.querySelector<HTMLElement>('.poi-search-results')!
+    const status = form.querySelector<HTMLElement>('.poi-search-status')!
+
+    searchInput.value = 'Lyon'
+    clickSearch(form)
+    await flushAsync()
+    if (body.length > 0) {
+      expect(results.hidden).toBe(false)
+      expect(results.children).toHaveLength(1)
+    } else {
+      expect(status.hidden).toBe(false)
+      expect(status.textContent).toMatch(/aucun résultat/i)
+    }
+
+    urlInput.value = 'https://custom-nominatim.example/search'
+    urlInput.dispatchEvent(new Event('change', { bubbles: true }))
+
+    expect(results.hidden).toBe(true)
+    expect(results.children).toHaveLength(0)
+    expect(status.hidden).toBe(true)
+    expect(status.textContent).toBe('')
+  })
+
+  it('ignore les résultats d’une recherche précédente après un changement d’URL', async () => {
+    let resolveFetch: ((response: Response) => void) | undefined
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve
+        }),
+    )
+    const { form } = setup(fetchImpl)
+    const searchInput = form.querySelector<HTMLInputElement>('input[name="search"]')!
+    const urlInput = form.querySelector<HTMLInputElement>('input[name="geocodingUrl"]')!
+    const results = form.querySelector<HTMLElement>('.poi-search-results')!
+    const status = form.querySelector<HTMLElement>('.poi-search-status')!
+
+    searchInput.value = 'Lyon'
+    clickSearch(form)
+    await flushAsync()
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+
+    urlInput.value = 'https://custom-nominatim.example/search'
+    urlInput.dispatchEvent(new Event('change', { bubbles: true }))
+    resolveFetch?.(
+      jsonResponse([{ display_name: 'Ancien service', lat: '45.7578', lon: '4.8320' }]),
+    )
+    await flushAsync()
+
+    expect(results.hidden).toBe(true)
+    expect(results.children).toHaveLength(0)
+    expect(status.hidden).toBe(true)
+    expect(status.textContent).toBe('')
+  })
+
+  it('ignore une réponse tardive après une nouvelle recherche', async () => {
+    const resolvers: Array<(response: Response) => void> = []
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolvers.push(resolve)
+        }),
+    )
+    const { form } = setup(fetchImpl)
+    const searchInput = form.querySelector<HTMLInputElement>('input[name="search"]')!
+    const results = form.querySelector<HTMLElement>('.poi-search-results')!
+    const status = form.querySelector<HTMLElement>('.poi-search-status')!
+
+    searchInput.value = 'Lyon'
+    clickSearch(form)
+    await flushAsync()
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+
+    searchInput.value = 'Paris'
+    clickSearch(form)
+    await flushAsync()
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(status.textContent).toBe('Recherche en cours…')
+
+    resolvers[0]?.(
+      jsonResponse([{ display_name: 'Ancien résultat', lat: '45.7578', lon: '4.8320' }]),
+    )
+    await flushAsync()
+
+    expect(status.textContent).toBe('Recherche en cours…')
+    expect(results.hidden).toBe(true)
+    expect(results.children).toHaveLength(0)
+
+    resolvers[1]?.(
+      jsonResponse([{ display_name: 'Paris actuel', lat: '48.8566', lon: '2.3522' }]),
+    )
+    await flushAsync()
+
+    expect(status.hidden).toBe(true)
+    expect(results.hidden).toBe(false)
+    expect(results.textContent).toContain('Paris actuel')
+    expect(results.textContent).not.toContain('Ancien résultat')
   })
 
   it('permet de changer l’URL du service depuis les paramètres sans réutiliser le cache', async () => {

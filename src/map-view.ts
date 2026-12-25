@@ -8,6 +8,7 @@ import {
 } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import 'maplibre-gl/dist/maplibre-gl.css'
+import { createListenerRegistry } from './event-listeners'
 import {
   computePoiBounds,
   derivePoiFeatureCollection,
@@ -216,6 +217,7 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
     }
   }
 
+  const listeners = createListenerRegistry()
   let interactionsBound = false
   let pendingFit = false
   let activePopup: PopupInstanceLike | null = null
@@ -412,12 +414,12 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
 
     if (!interactionsBound) {
       interactionsBound = true
-      map.on('click', POI_CLUSTER_LAYER_ID, handleClusterClick)
-      map.on('click', POI_LAYER_ID, handlePoiClick)
-      map.on('mouseenter', POI_CLUSTER_LAYER_ID, handlePointerEnter)
-      map.on('mouseleave', POI_CLUSTER_LAYER_ID, handlePointerLeave)
-      map.on('mouseenter', POI_LAYER_ID, handlePointerEnter)
-      map.on('mouseleave', POI_LAYER_ID, handlePointerLeave)
+      listeners.listen(map, 'click', handleClusterClick, { layerId: POI_CLUSTER_LAYER_ID })
+      listeners.listen(map, 'click', handlePoiClick, { layerId: POI_LAYER_ID })
+      listeners.listen(map, 'mouseenter', handlePointerEnter, { layerId: POI_CLUSTER_LAYER_ID })
+      listeners.listen(map, 'mouseleave', handlePointerLeave, { layerId: POI_CLUSTER_LAYER_ID })
+      listeners.listen(map, 'mouseenter', handlePointerEnter, { layerId: POI_LAYER_ID })
+      listeners.listen(map, 'mouseleave', handlePointerLeave, { layerId: POI_LAYER_ID })
     }
 
     if (pendingFit) {
@@ -426,11 +428,11 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
     }
   }
 
-  map.on('error', handleError)
-  map.on('load', handleLoad)
-  map.on('idle', handleIdle)
-  map.on('moveend', handleIdle)
-  map.on('movestart', handleMoveStart)
+  listeners.listen(map, 'error', handleError)
+  listeners.listen(map, 'load', handleLoad)
+  listeners.listen(map, 'idle', handleIdle)
+  listeners.listen(map, 'moveend', handleIdle)
+  listeners.listen(map, 'movestart', handleMoveStart)
 
   return {
     update(doc: JSONContent, updateOptions?: MapUpdateOptions) {
@@ -456,20 +458,8 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
       delete container.dataset.mapStatus
       delete container.dataset.mapIdle
       if (map) {
-        map.off?.('error', handleError)
-        map.off?.('load', handleLoad)
-        map.off?.('idle', handleIdle)
-        map.off?.('moveend', handleIdle)
-        map.off?.('movestart', handleMoveStart)
-        if (interactionsBound) {
-          map.off?.('click', POI_CLUSTER_LAYER_ID, handleClusterClick)
-          map.off?.('click', POI_LAYER_ID, handlePoiClick)
-          map.off?.('mouseenter', POI_CLUSTER_LAYER_ID, handlePointerEnter)
-          map.off?.('mouseleave', POI_CLUSTER_LAYER_ID, handlePointerLeave)
-          map.off?.('mouseenter', POI_LAYER_ID, handlePointerEnter)
-          map.off?.('mouseleave', POI_LAYER_ID, handlePointerLeave)
-          interactionsBound = false
-        }
+        listeners.dispose()
+        interactionsBound = false
         map.remove()
         map = null
       }

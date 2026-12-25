@@ -1,3 +1,4 @@
+import { getDefaultBrowserStorage, type BrowserStorage } from './browser-storage'
 import {
   parseDocumentFile,
   serializeDocumentFile,
@@ -6,7 +7,7 @@ import {
 
 export const DOCUMENT_STORAGE_KEY = 'trip-planner:document:v1'
 
-export type DocumentStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+export type DocumentStorage = BrowserStorage
 
 export type LoadSavedDocumentResult =
   | { ok: true; value: TripDocumentFile | null }
@@ -17,14 +18,7 @@ export type SaveDocumentResult =
   | { ok: false; error: string }
 
 export function getDefaultDocumentStorage(): DocumentStorage | null {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      return window.localStorage
-    }
-  } catch {
-    return null
-  }
-  return null
+  return getDefaultBrowserStorage()
 }
 
 export function loadSavedDocument(storage: DocumentStorage | null): LoadSavedDocumentResult {

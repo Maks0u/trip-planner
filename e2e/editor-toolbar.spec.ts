@@ -49,3 +49,26 @@ test('la toolbar reste utilisable au clavier et le focus ne se perd pas dans l�
     await formattingToolbar.evaluate((toolbar) => toolbar.contains(document.activeElement)),
   ).toBe(true)
 })
+
+test('les boutons de mise en forme reflètent le contenu et rendent le focus à l’éditeur', async ({
+  page,
+}) => {
+  await page.goto('./')
+
+  const editor = page.locator('.editor-container .tiptap')
+  await editor.click()
+  await page.keyboard.type('Test')
+  await page.keyboard.press('Control+A')
+
+  const bold = page.getByRole('button', { name: 'Gras', exact: true })
+  await bold.click()
+  await expect(page.locator('.editor-container strong')).toHaveText('Test')
+  await expect(bold).toHaveAttribute('aria-pressed', 'true')
+  await expect(editor).toBeFocused()
+
+  const undo = page.getByRole('button', { name: 'Annuler', exact: true })
+  await undo.click()
+  await expect(page.locator('.editor-container strong')).toHaveCount(0)
+  await expect(bold).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('button', { name: 'Rétablir', exact: true })).toBeEnabled()
+})

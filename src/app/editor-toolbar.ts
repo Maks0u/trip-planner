@@ -32,12 +32,12 @@ export function createEditorToolbar({
 }: EditorToolbarOptions): EditorToolbar {
   const listeners = createListenerRegistry()
   const container = document.createElement('div')
-  container.className = 'toolbar'
+  container.className = 'editor-toolbar'
   container.setAttribute('role', 'group')
   container.setAttribute('aria-label', 'Actions de l’éditeur')
 
   const toolbar = document.createElement('div')
-  toolbar.className = 'toolbar-formatting'
+  toolbar.className = 'toolbar'
   toolbar.setAttribute('role', 'toolbar')
   toolbar.setAttribute('aria-label', 'Mise en forme du document')
 

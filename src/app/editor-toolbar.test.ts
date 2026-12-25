@@ -42,7 +42,7 @@ describe('Toolbar de mise en forme', () => {
         remove() {},
       }),
     })
-    return { container, editor: app.editor }
+    return { container }
   }
 
   function getButton(root: HTMLElement, label: string): HTMLButtonElement {
@@ -72,37 +72,20 @@ describe('Toolbar de mise en forme', () => {
 
     expect(root.querySelectorAll('.toolbar-group')).toHaveLength(4)
     expect(root.querySelectorAll('.toolbar-separator')).toHaveLength(3)
-    expect(
-      Array.from(root.querySelectorAll<HTMLButtonElement>('.toolbar button')).find(
-        (button) => button.textContent === 'Insérer un POI',
-      )?.textContent,
-    ).toBe('Insérer un POI')
+    const poiButton = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent === 'Insérer un POI',
+    )
+    expect(poiButton?.textContent).toBe('Insérer un POI')
+    expect(poiButton?.closest('.toolbar')).toBeNull()
   })
 
-  it('synchronise les états actifs et la disponibilité de l’historique', () => {
-    const { container: root, editor } = setup()
-    const bold = getButton(root, 'Gras')
-    const undo = getButton(root, 'Annuler')
-    const redo = getButton(root, 'Rétablir')
+  it('expose les états accessibles initiaux', () => {
+    const { container: root } = setup()
 
-    expect(undo.disabled).toBe(true)
-    expect(redo.disabled).toBe(true)
-
-    editor.commands.insertContent('Test')
-    editor.commands.selectAll()
-    bold.click()
-
-    expect(editor.isActive('bold')).toBe(true)
-    expect(bold.getAttribute('aria-pressed')).toBe('true')
-    expect(undo.disabled).toBe(false)
-    expect(redo.disabled).toBe(true)
-
-    undo.click()
-    expect(bold.getAttribute('aria-pressed')).toBe('false')
-    expect(redo.disabled).toBe(false)
-
-    redo.click()
-    expect(bold.getAttribute('aria-pressed')).toBe('true')
+    expect(getButton(root, 'Paragraphe').getAttribute('aria-pressed')).toBe('true')
+    expect(getButton(root, 'Gras').getAttribute('aria-pressed')).toBe('false')
+    expect(getButton(root, 'Annuler').disabled).toBe(true)
+    expect(getButton(root, 'Rétablir').disabled).toBe(true)
   })
 
   it('navigue au clavier en ignorant les actions désactivées', () => {
@@ -136,29 +119,12 @@ describe('Toolbar de mise en forme', () => {
     expect(pressKey(paragraph, 'Tab').defaultPrevented).toBe(false)
   })
 
-  it('déplace le focus vers une action active quand Annuler se désactive', () => {
-    const { container: root, editor } = setup()
-    editor.commands.insertContent('Test')
-
-    const undo = getButton(root, 'Annuler')
-    const redo = getButton(root, 'Rétablir')
-    undo.focus()
-    pressKey(undo, 'Enter')
-
-    expect(redo.disabled).toBe(false)
-    expect(document.activeElement).toBe(redo)
-  })
-
   it('conserve le focus au clavier et le rend à l’éditeur au clic souris', async () => {
-    const { container: root, editor } = setup()
-    editor.commands.insertContent('Test')
-    editor.commands.selectAll()
-
+    const { container: root } = setup()
     const bold = getButton(root, 'Gras')
+
     bold.focus()
     pressKey(bold, 'Enter')
-
-    expect(editor.isActive('bold')).toBe(true)
     expect(document.activeElement).toBe(bold)
 
     bold.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))

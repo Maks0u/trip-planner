@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/core'
+import { closeHistory } from '@tiptap/pm/history'
 import { createEditor } from './editor'
 
 export interface MountedApp {
@@ -50,6 +51,11 @@ export function mountApp(root: HTMLElement): MountedApp {
   const latField = createField('lat', 'Latitude')
   const lngField = createField('lng', 'Longitude')
 
+  const errorMessage = document.createElement('p')
+  errorMessage.className = 'poi-form-error'
+  errorMessage.setAttribute('role', 'alert')
+  errorMessage.hidden = true
+
   const actions = document.createElement('div')
   actions.className = 'poi-form-actions'
 
@@ -64,7 +70,7 @@ export function mountApp(root: HTMLElement): MountedApp {
   cancelButton.textContent = 'Annuler'
 
   actions.append(submitButton, cancelButton)
-  form.append(labelField.wrapper, latField.wrapper, lngField.wrapper, actions)
+  form.append(labelField.wrapper, latField.wrapper, lngField.wrapper, errorMessage, actions)
 
   const editorContainer = document.createElement('div')
   editorContainer.className = 'editor-container'
@@ -72,16 +78,54 @@ export function mountApp(root: HTMLElement): MountedApp {
   root.replaceChildren(toolbar, form, editorContainer)
 
   const editor = createEditor(editorContainer)
+  let editingPos: number | null = null
+
+  const showError = (message: string) => {
+    errorMessage.textContent = message
+    errorMessage.hidden = false
+  }
+
+  const clearError = () => {
+    errorMessage.textContent = ''
+    errorMessage.hidden = true
+  }
 
   const handleOpen = () => {
+    editingPos = null
+    clearError()
     form.reset()
+    submitButton.textContent = 'Insérer'
+    form.hidden = false
+    labelField.input.focus()
+  }
+
+  const handleEditorClick = (event: MouseEvent) => {
+    const target = event.target instanceof Element ? event.target : null
+    const chip = target?.closest('[data-type="poi"]')
+    if (!chip) return
+
+    const pos = findPoiPosition(editor, chip)
+    if (pos === null) return
+
+    const node = editor.state.doc.nodeAt(pos)
+    if (!node || node.type.name !== 'poi') return
+
+    editingPos = pos
+    clearError()
+    labelField.input.value = String(node.attrs.label ?? '')
+    latField.input.value = String(node.attrs.lat ?? '')
+    lngField.input.value = String(node.attrs.lng ?? '')
+    submitButton.textContent = 'Enregistrer'
     form.hidden = false
     labelField.input.focus()
   }
 
   const handleCancel = () => {
+    editingPos = null
+    clearError()
     form.hidden = true
     form.reset()
+    submitButton.textContent = 'Insérer'
     editor.commands.focus()
   }
 
@@ -92,7 +136,46 @@ export function mountApp(root: HTMLElement): MountedApp {
       lat: latField.input.value,
       lng: lngField.input.value,
     }
-    editor.chain().focus().insertContent({ type: 'poi', attrs }).run()
+
+    const errors = [
+      validateCoordinate(attrs.lat, -90, 90, 'La latitude'),
+      validateCoordinate(attrs.lng, -180, 180, 'La longitude'),
+    ].filter((msg): msg is string => msg !== null)
+
+    if (errors.length > 0) {
+      showError(errors.join(' '))
+      return
+    }
+
+    clearError()
+    if (editingPos !== null) {
+      const pos = editingPos
+      const node = editor.state.doc.nodeAt(pos)
+      if (node && node.type.name === 'poi') {
+        editor
+          .chain()
+          .focus()
+          .command(({ tr }) => {
+            closeHistory(tr)
+            tr.setNodeMarkup(pos, undefined, attrs)
+            return true
+          })
+          .run()
+      }
+    } else {
+      editor
+        .chain()
+        .focus()
+        .command(({ tr }) => {
+          closeHistory(tr)
+          return true
+        })
+        .insertContent({ type: 'poi', attrs })
+        .run()
+    }
+
+    editingPos = null
+    submitButton.textContent = 'Insérer'
     form.reset()
     form.hidden = true
   }
@@ -103,6 +186,7 @@ export function mountApp(root: HTMLElement): MountedApp {
   openButton.addEventListener('click', handleOpen)
   cancelButton.addEventListener('click', handleCancel)
   form.addEventListener('submit', handleSubmit)
+  editorContainer.addEventListener('click', handleEditorClick)
 
   return {
     editor,
@@ -113,10 +197,42 @@ export function mountApp(root: HTMLElement): MountedApp {
       openButton.removeEventListener('click', handleOpen)
       cancelButton.removeEventListener('click', handleCancel)
       form.removeEventListener('submit', handleSubmit)
+      editorContainer.removeEventListener('click', handleEditorClick)
       editor.destroy()
       root.replaceChildren()
     },
   }
+}
+
+const NUMERIC_PATTERN = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i
+
+function validateCoordinate(raw: string, min: number, max: number, label: string): string | null {
+  const trimmed = raw.trim()
+  if (trimmed === '' || !NUMERIC_PATTERN.test(trimmed)) {
+    return null
+  }
+  const value = Number(trimmed)
+  if (!Number.isFinite(value)) {
+    return null
+  }
+  if (value < min || value > max) {
+    const minText = min < 0 ? `−${Math.abs(min)}` : String(min)
+    return `${label} doit être comprise entre ${minText} et ${max}.`
+  }
+  return null
+}
+
+function findPoiPosition(editor: Editor, chip: Element): number | null {
+  let found: number | null = null
+  editor.state.doc.descendants((node, pos) => {
+    if (found !== null) return false
+    if (node.type.name === 'poi' && editor.view.nodeDOM(pos) === chip) {
+      found = pos
+      return false
+    }
+    return true
+  })
+  return found
 }
 
 function createField(name: string, labelText: string) {

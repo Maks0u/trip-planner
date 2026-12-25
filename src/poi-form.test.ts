@@ -231,4 +231,44 @@ describe('Formulaire POI', () => {
       }
     },
   )
+
+  it.each(['ouverture d’un POI', 'annulation', 'nouveau document'])(
+    'ignore une recherche tardive après %s',
+    async (context) => {
+      let resolveFetch: ((response: Response) => void) | undefined
+      const fetchImpl = vi.fn<typeof fetch>().mockImplementation(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveFetch = resolve
+          }),
+      )
+      const { root: rootElement, form } = setup(fetchImpl)
+      createPoi(rootElement, form)
+      findButton(rootElement, 'Insérer un POI').click()
+      setField(form, 'search', 'Gare')
+      findButton(form, 'Rechercher').click()
+      await flushAsync()
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+
+      if (context === 'ouverture d’un POI') {
+        getPoi()!.click()
+      } else if (context === 'annulation') {
+        findButton(form, 'Annuler').click()
+      } else {
+        findButton(rootElement, 'Nouveau document').click()
+      }
+
+      resolveFetch?.(
+        jsonResponse([{ display_name: 'Ancien résultat', lat: '45.7578', lon: '4.8320' }]),
+      )
+      await flushAsync()
+
+      const results = form.querySelector<HTMLElement>('.poi-search-results')!
+      const status = form.querySelector<HTMLElement>('.poi-search-status')!
+      expect(results.hidden).toBe(true)
+      expect(results.children).toHaveLength(0)
+      expect(status.hidden).toBe(true)
+      expect(status.textContent).toBe('')
+    },
+  )
 })

@@ -865,7 +865,13 @@ describe('Recherche de lieu dans le formulaire POI', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1)
 
     urlInput.value = 'https://custom-nominatim.example/search'
-    urlInput.dispatchEvent(new Event('change', { bubbles: true }))
+    urlInput.dispatchEvent(new Event('input', { bubbles: true }))
+
+    expect(results.hidden).toBe(true)
+    expect(results.children).toHaveLength(0)
+    expect(status.hidden).toBe(true)
+    expect(status.textContent).toBe('')
+
     resolveFetch?.(
       jsonResponse([{ display_name: 'Ancien service', lat: '45.7578', lon: '4.8320' }]),
     )

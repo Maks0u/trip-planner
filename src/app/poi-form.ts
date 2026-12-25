@@ -144,6 +144,7 @@ export function createPoiForm({
   }
 
   const clearSearchUI = () => {
+    searchGeneration += 1
     searchStatus.textContent = ''
     searchStatus.classList.remove('poi-search-status-error')
     searchStatus.hidden = true
@@ -153,7 +154,6 @@ export function createPoiForm({
   }
 
   const handleGeocodingUrlChange = () => {
-    searchGeneration += 1
     geocodingService.setBaseUrl(geocodingUrlField.input.value)
     clearSearchUI()
   }
@@ -321,6 +321,7 @@ export function createPoiForm({
   listeners.listen(openButton, 'click', handleOpen)
   listeners.listen(searchButton, 'click', handleSearch)
   listeners.listen(searchField.input, 'keydown', handleSearchKeyDown)
+  listeners.listen(geocodingUrlField.input, 'input', handleGeocodingUrlChange)
   listeners.listen(geocodingUrlField.input, 'change', handleGeocodingUrlChange)
   listeners.listen(cancelButton, 'click', handleCancel)
   listeners.listen(form, 'submit', handleSubmit)

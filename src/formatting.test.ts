@@ -157,7 +157,9 @@ describe('Organisation du document', () => {
     expect(toolbar).not.toBeNull()
 
     const byLabel = (label: string) =>
-      Array.from(toolbar!.querySelectorAll('button')).find((b) => b.textContent === label)
+      Array.from(toolbar!.querySelectorAll('button')).find(
+        (button) => button.getAttribute('aria-label') === label,
+      )
 
     expect(byLabel('Paragraphe')).toBeDefined()
     expect(byLabel('Titre')).toBeDefined()

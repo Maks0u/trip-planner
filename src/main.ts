@@ -1,10 +1,10 @@
 import './style.css'
-import { createEditor } from './editor'
+import { mountApp } from './app'
 
-const container = document.querySelector<HTMLElement>('#editor')
+const container = document.querySelector<HTMLElement>('.app')
 
 if (!container) {
-  throw new Error('Conteneur #editor introuvable.')
+  throw new Error('Conteneur .app introuvable.')
 }
 
-createEditor(container)
+mountApp(container)

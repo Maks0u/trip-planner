@@ -110,6 +110,50 @@ describe('derivePoiFeatureCollection', () => {
     })
     expect(doc).toEqual(snapshot)
   })
+
+  it('conserve intégralement un grand document de 1000+ POIs et les doublons aux mêmes coordonnées', () => {
+    const uniqueCount = 1000
+    const duplicateCount = 5
+    const sharedLat = '48.8584'
+    const sharedLng = '2.2945'
+
+    const pois: JSONContent[] = []
+    for (let i = 0; i < uniqueCount; i++) {
+      const lat = (42 + (i % 100) * 0.05).toFixed(4)
+      const lng = (-4 + Math.floor(i / 100) * 0.1).toFixed(4)
+      pois.push({ type: 'poi', attrs: { label: `Lieu ${i}`, lat, lng } })
+    }
+    for (let j = 0; j < duplicateCount; j++) {
+      pois.push({
+        type: 'poi',
+        attrs: { label: `Doublon ${j}`, lat: sharedLat, lng: sharedLng },
+      })
+    }
+
+    const doc: JSONContent = {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: pois }],
+    }
+
+    const fc = derivePoiFeatureCollection(doc)
+    expect(fc.features).toHaveLength(uniqueCount + duplicateCount)
+
+    const duplicates = fc.features.filter(
+      (feature) =>
+        feature.geometry.coordinates[0] === Number(sharedLng) &&
+        feature.geometry.coordinates[1] === Number(sharedLat),
+    )
+    expect(duplicates).toHaveLength(duplicateCount)
+    expect(duplicates.map((feature) => feature.properties.label)).toEqual([
+      'Doublon 0',
+      'Doublon 1',
+      'Doublon 2',
+      'Doublon 3',
+      'Doublon 4',
+    ])
+    expect(fc.features[0]?.properties.label).toBe('Lieu 0')
+    expect(fc.features[uniqueCount - 1]?.properties.label).toBe(`Lieu ${uniqueCount - 1}`)
+  })
 })
 
 function poi(label: string, lat: string, lng: string): JSONContent {

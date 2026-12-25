@@ -250,7 +250,9 @@ describe('Modification et validation de POI', () => {
     const inputs = getInputs(form)
     inputs.label.value = 'Modifié'
 
-    const cancelButton = form.querySelector<HTMLButtonElement>('button[type="button"]')!
+    const cancelButton = Array.from(form.querySelectorAll<HTMLButtonElement>('button[type="button"]')).find(
+      (btn) => btn.textContent?.trim() === 'Annuler',
+    )!
     cancelButton.click()
 
     expect(form.hidden).toBe(true)

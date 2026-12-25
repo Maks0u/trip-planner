@@ -163,3 +163,82 @@ body {
   user-select: all;
   cursor: pointer;
 }
+
+.poi-search {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid #e4e7eb;
+}
+
+.poi-search-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-end;
+}
+
+.poi-search-row .poi-field {
+  flex: 1;
+}
+
+.poi-search-settings {
+  font-size: 0.85rem;
+  color: #52606d;
+}
+
+.poi-search-settings summary {
+  cursor: pointer;
+}
+
+.poi-search-settings .poi-field {
+  margin-top: 0.4rem;
+}
+
+.poi-search-status {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #52606d;
+}
+
+.poi-search-status-error {
+  color: #b91c1c;
+}
+
+.poi-search-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.poi-search-result {
+  width: 100%;
+  text-align: left;
+  padding: 0.4rem 0.6rem;
+  font: inherit;
+  font-size: 0.85rem;
+  color: #1f2933;
+  background-color: #f8fafc;
+  border: 1px solid #d9e2ec;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.poi-search-result:hover {
+  background-color: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.poi-search-attribution {
+  margin: 0;
+  font-size: 0.75rem;
+  color: #627d98;
+}
+
+.poi-search-attribution a {
+  color: inherit;
+}

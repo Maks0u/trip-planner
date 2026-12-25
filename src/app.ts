@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
 import { createEditor } from './editor'
+import { createGeocodingService, type GeocodingServiceOptions } from './geocoding'
 import { createMapView, type MapViewOptions } from './map-view'
 
 export interface MountedApp {
@@ -8,7 +9,9 @@ export interface MountedApp {
   destroy: () => void
 }
 
-export interface MountAppOptions extends MapViewOptions {}
+export interface MountAppOptions extends MapViewOptions {
+  geocoding?: GeocodingServiceOptions
+}
 
 export function mountApp(root: HTMLElement, options: MountAppOptions = {}): MountedApp {
   const toolbar = document.createElement('div')
@@ -46,9 +49,60 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
     actionListeners.push({ button, handler: action.run })
   }
 
+  const geocodingService = createGeocodingService(options.geocoding)
+
   const form = document.createElement('form')
   form.className = 'poi-form'
   form.hidden = true
+
+  const searchSection = document.createElement('div')
+  searchSection.className = 'poi-search'
+
+  const searchRow = document.createElement('div')
+  searchRow.className = 'poi-search-row'
+
+  const searchField = createField('search', 'Rechercher un lieu', 'search')
+  searchField.input.placeholder = 'Ex. Gare de Lyon'
+
+  const searchButton = document.createElement('button')
+  searchButton.type = 'button'
+  searchButton.className = 'btn'
+  searchButton.textContent = 'Rechercher'
+
+  searchRow.append(searchField.wrapper, searchButton)
+
+  const searchSettings = document.createElement('details')
+  searchSettings.className = 'poi-search-settings'
+
+  const searchSettingsSummary = document.createElement('summary')
+  searchSettingsSummary.textContent = 'Paramètres du service de recherche'
+
+  const geocodingUrlField = createField('geocodingUrl', 'URL du service de recherche', 'url')
+  geocodingUrlField.input.value = geocodingService.getBaseUrl()
+
+  searchSettings.append(searchSettingsSummary, geocodingUrlField.wrapper)
+
+  const searchStatus = document.createElement('p')
+  searchStatus.className = 'poi-search-status'
+  searchStatus.setAttribute('role', 'status')
+  searchStatus.setAttribute('aria-live', 'polite')
+  searchStatus.hidden = true
+
+  const searchResults = document.createElement('ul')
+  searchResults.className = 'poi-search-results'
+  searchResults.hidden = true
+
+  const searchAttribution = document.createElement('p')
+  searchAttribution.className = 'poi-search-attribution'
+  searchAttribution.append('Données de recherche : © ')
+  const osmLink = document.createElement('a')
+  osmLink.href = 'https://www.openstreetmap.org/copyright'
+  osmLink.target = '_blank'
+  osmLink.rel = 'noopener noreferrer'
+  osmLink.textContent = 'OpenStreetMap'
+  searchAttribution.append(osmLink)
+
+  searchSection.append(searchRow, searchSettings, searchStatus, searchResults, searchAttribution)
 
   const labelField = createField('label', 'Libellé')
   const latField = createField('lat', 'Latitude')
@@ -73,7 +127,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
   cancelButton.textContent = 'Annuler'
 
   actions.append(submitButton, cancelButton)
-  form.append(labelField.wrapper, latField.wrapper, lngField.wrapper, errorMessage, actions)
+  form.append(
+    searchSection,
+    labelField.wrapper,
+    latField.wrapper,
+    lngField.wrapper,
+    errorMessage,
+    actions,
+  )
 
   const editorContainer = document.createElement('div')
   editorContainer.className = 'editor-container'
@@ -115,10 +176,75 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
     errorMessage.hidden = true
   }
 
+  const showSearchStatus = (message: string, isError = false) => {
+    searchStatus.textContent = message
+    searchStatus.classList.toggle('poi-search-status-error', isError)
+    searchStatus.hidden = false
+  }
+
+  const clearSearchUI = () => {
+    searchStatus.textContent = ''
+    searchStatus.classList.remove('poi-search-status-error')
+    searchStatus.hidden = true
+    searchResults.replaceChildren()
+    searchResults.hidden = true
+  }
+
+  const handleGeocodingUrlChange = () => {
+    geocodingService.setBaseUrl(geocodingUrlField.input.value)
+  }
+
+  const handleSearch = async () => {
+    geocodingService.setBaseUrl(geocodingUrlField.input.value)
+    searchResults.replaceChildren()
+    searchResults.hidden = true
+    showSearchStatus('Recherche en cours…')
+
+    const outcome = await geocodingService.search(searchField.input.value)
+    if (!outcome.ok) {
+      showSearchStatus(outcome.message, true)
+      return
+    }
+
+    if (outcome.results.length === 0) {
+      showSearchStatus(
+        'Aucun résultat trouvé. Vous pouvez modifier votre recherche ou saisir les coordonnées manuellement.',
+      )
+      return
+    }
+
+    searchStatus.textContent = ''
+    searchStatus.hidden = true
+
+    for (const result of outcome.results) {
+      const item = document.createElement('li')
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'poi-search-result'
+      button.textContent = result.displayName
+      button.addEventListener('click', () => {
+        labelField.input.value = result.displayName
+        latField.input.value = result.lat
+        lngField.input.value = result.lng
+        labelField.input.focus()
+      })
+      item.appendChild(button)
+      searchResults.appendChild(item)
+    }
+    searchResults.hidden = false
+  }
+
+  const resetFormFields = () => {
+    const savedUrl = geocodingService.getBaseUrl()
+    form.reset()
+    geocodingUrlField.input.value = savedUrl
+    clearSearchUI()
+  }
+
   const handleOpen = () => {
     editingPos = null
     clearError()
-    form.reset()
+    resetFormFields()
     submitButton.textContent = 'Insérer'
     form.hidden = false
     labelField.input.focus()
@@ -149,7 +275,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
     editingPos = null
     clearError()
     form.hidden = true
-    form.reset()
+    resetFormFields()
     submitButton.textContent = 'Insérer'
     editor.commands.focus()
   }
@@ -201,7 +327,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
 
     editingPos = null
     submitButton.textContent = 'Insérer'
-    form.reset()
+    resetFormFields()
     form.hidden = true
   }
 
@@ -209,6 +335,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
     button.addEventListener('click', handler)
   }
   openButton.addEventListener('click', handleOpen)
+  searchButton.addEventListener('click', handleSearch)
+  geocodingUrlField.input.addEventListener('change', handleGeocodingUrlChange)
   cancelButton.addEventListener('click', handleCancel)
   form.addEventListener('submit', handleSubmit)
   editorContainer.addEventListener('click', handleEditorClick)
@@ -220,6 +348,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
         button.removeEventListener('click', handler)
       }
       openButton.removeEventListener('click', handleOpen)
+      searchButton.removeEventListener('click', handleSearch)
+      geocodingUrlField.input.removeEventListener('change', handleGeocodingUrlChange)
       cancelButton.removeEventListener('click', handleCancel)
       form.removeEventListener('submit', handleSubmit)
       editorContainer.removeEventListener('click', handleEditorClick)
@@ -262,7 +392,7 @@ function findPoiPosition(editor: Editor, chip: Element): number | null {
   return found
 }
 
-function createField(name: string, labelText: string) {
+function createField(name: string, labelText: string, type = 'text') {
   const wrapper = document.createElement('label')
   wrapper.className = 'poi-field'
 
@@ -270,7 +400,7 @@ function createField(name: string, labelText: string) {
   span.textContent = labelText
 
   const input = document.createElement('input')
-  input.type = 'text'
+  input.type = type
   input.name = name
 
   wrapper.append(span, input)

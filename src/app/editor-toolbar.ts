@@ -31,14 +31,20 @@ export function createEditorToolbar({
   leadingElement,
 }: EditorToolbarOptions): EditorToolbar {
   const listeners = createListenerRegistry()
+  const container = document.createElement('div')
+  container.className = 'toolbar'
+  container.setAttribute('role', 'group')
+  container.setAttribute('aria-label', 'Actions de l’éditeur')
+
   const toolbar = document.createElement('div')
-  toolbar.className = 'toolbar'
+  toolbar.className = 'toolbar-formatting'
   toolbar.setAttribute('role', 'toolbar')
   toolbar.setAttribute('aria-label', 'Mise en forme du document')
 
   if (leadingElement) {
-    toolbar.appendChild(leadingElement)
+    container.appendChild(leadingElement)
   }
+  container.appendChild(toolbar)
 
   const runCommand = (focusEditor: boolean, command: (chain: EditorChain) => void) => {
     const chain = editor.chain()
@@ -194,6 +200,17 @@ export function createEditorToolbar({
     }
   }
 
+  const focusNextEnabledButton = (current: HTMLButtonElement) => {
+    const currentIndex = buttons.findIndex(({ button }) => button === current)
+    for (let offset = 1; offset <= buttons.length; offset += 1) {
+      const candidate = buttons[(currentIndex + offset) % buttons.length]?.button
+      if (candidate && !candidate.disabled) {
+        candidate.focus()
+        return
+      }
+    }
+  }
+
   for (const { button, action } of buttons) {
     listeners.listen(button, 'focus', () => {
       activeButton = button
@@ -236,6 +253,8 @@ export function createEditorToolbar({
   })
 
   const syncState = () => {
+    const focusedButton = buttons.find(({ button }) => button === document.activeElement)?.button
+
     for (const { button, action } of buttons) {
       if (action.isActive) {
         const active = action.isActive(editor)
@@ -247,13 +266,16 @@ export function createEditorToolbar({
       }
     }
     updateRovingTabIndex()
+    if (focusedButton?.disabled) {
+      focusNextEnabledButton(focusedButton)
+    }
   }
 
   listeners.listen(editor, 'transaction', syncState)
   syncState()
 
   return {
-    element: toolbar,
+    element: container,
     destroy() {
       listeners.dispose()
     },

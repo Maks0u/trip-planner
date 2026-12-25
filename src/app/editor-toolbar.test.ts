@@ -136,6 +136,19 @@ describe('Toolbar de mise en forme', () => {
     expect(pressKey(paragraph, 'Tab').defaultPrevented).toBe(false)
   })
 
+  it('déplace le focus vers une action active quand Annuler se désactive', () => {
+    const { container: root, editor } = setup()
+    editor.commands.insertContent('Test')
+
+    const undo = getButton(root, 'Annuler')
+    const redo = getButton(root, 'Rétablir')
+    undo.focus()
+    pressKey(undo, 'Enter')
+
+    expect(redo.disabled).toBe(false)
+    expect(document.activeElement).toBe(redo)
+  })
+
   it('conserve le focus au clavier et le rend à l’éditeur au clic souris', async () => {
     const { container: root, editor } = setup()
     editor.commands.insertContent('Test')

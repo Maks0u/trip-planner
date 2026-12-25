@@ -1,5 +1,11 @@
 import type { Editor } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
+import {
+  DOCUMENT_FORMAT_VERSION,
+  isDocumentDirty,
+  parseDocumentFile,
+  serializeDocumentFile,
+} from './document-file'
 import { createEditor } from './editor'
 import { createGeocodingService, type GeocodingServiceOptions } from './geocoding'
 import { createMapView, type MapViewOptions } from './map-view'
@@ -11,6 +17,7 @@ export interface MountedApp {
 
 export interface MountAppOptions extends MapViewOptions {
   geocoding?: GeocodingServiceOptions
+  confirm?: (message: string) => boolean
 }
 
 export function mountApp(root: HTMLElement, options: MountAppOptions = {}): MountedApp {
@@ -136,12 +143,44 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
     actions,
   )
 
+  const confirmFn = options.confirm ?? ((message: string) => window.confirm(message))
+
+  const documentBar = document.createElement('div')
+  documentBar.className = 'document-bar'
+
+  const titleField = createField('title', 'Titre du document')
+  titleField.wrapper.classList.add('document-title-field')
+  titleField.input.placeholder = 'Sans titre'
+
+  const exportButton = document.createElement('button')
+  exportButton.type = 'button'
+  exportButton.className = 'btn'
+  exportButton.textContent = 'Exporter'
+
+  const importButton = document.createElement('button')
+  importButton.type = 'button'
+  importButton.className = 'btn'
+  importButton.textContent = 'Importer'
+
+  const fileInput = document.createElement('input')
+  fileInput.type = 'file'
+  fileInput.accept = '.json,application/json'
+  fileInput.className = 'document-file-input'
+  fileInput.hidden = true
+
+  documentBar.append(titleField.wrapper, exportButton, importButton, fileInput)
+
+  const documentError = document.createElement('p')
+  documentError.className = 'document-error'
+  documentError.setAttribute('role', 'alert')
+  documentError.hidden = true
+
   const editorContainer = document.createElement('div')
   editorContainer.className = 'editor-container'
 
   const editorPane = document.createElement('section')
   editorPane.className = 'editor-pane'
-  editorPane.append(toolbar, form, editorContainer)
+  editorPane.append(toolbar, documentBar, documentError, form, editorContainer)
 
   const mapContainer = document.createElement('div')
   mapContainer.className = 'map-container'
@@ -331,9 +370,81 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
     form.hidden = true
   }
 
+  const showDocumentError = (message: string) => {
+    documentError.textContent = message
+    documentError.hidden = false
+  }
+
+  const clearDocumentError = () => {
+    documentError.textContent = ''
+    documentError.hidden = true
+  }
+
+  const handleExport = () => {
+    clearDocumentError()
+    const payload = serializeDocumentFile({
+      title: titleField.input.value,
+      version: DOCUMENT_FORMAT_VERSION,
+      doc: editor.getJSON(),
+    })
+    const blob = new Blob([payload], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'document.json'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
+
+  const handleImportClick = () => {
+    fileInput.value = ''
+    fileInput.click()
+  }
+
+  const handleFileChange = async () => {
+    const file = fileInput.files?.[0]
+    if (!file) return
+
+    let raw: string
+    try {
+      raw = await file.text()
+    } catch {
+      showDocumentError('Impossible de lire le fichier sélectionné.')
+      fileInput.value = ''
+      return
+    }
+
+    const result = parseDocumentFile(raw)
+    if (!result.ok) {
+      showDocumentError(result.error)
+      fileInput.value = ''
+      return
+    }
+
+    if (isDocumentDirty(titleField.input.value, editor.getJSON())) {
+      const confirmed = confirmFn(
+        'Le document actuel contient des modifications qui seront remplacées par le fichier importé. Continuer ?',
+      )
+      if (!confirmed) {
+        fileInput.value = ''
+        return
+      }
+    }
+
+    clearDocumentError()
+    titleField.input.value = result.value.title
+    editor.commands.setContent(result.value.doc)
+    fileInput.value = ''
+  }
+
   for (const { button, handler } of actionListeners) {
     button.addEventListener('click', handler)
   }
+  exportButton.addEventListener('click', handleExport)
+  importButton.addEventListener('click', handleImportClick)
+  fileInput.addEventListener('change', handleFileChange)
   openButton.addEventListener('click', handleOpen)
   searchButton.addEventListener('click', handleSearch)
   geocodingUrlField.input.addEventListener('change', handleGeocodingUrlChange)
@@ -347,6 +458,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
       for (const { button, handler } of actionListeners) {
         button.removeEventListener('click', handler)
       }
+      exportButton.removeEventListener('click', handleExport)
+      importButton.removeEventListener('click', handleImportClick)
+      fileInput.removeEventListener('change', handleFileChange)
       openButton.removeEventListener('click', handleOpen)
       searchButton.removeEventListener('click', handleSearch)
       geocodingUrlField.input.removeEventListener('change', handleGeocodingUrlChange)

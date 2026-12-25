@@ -27,6 +27,12 @@ npm install
 
 Le résultat de `npm run build` dans le dossier `dist/` est autonome et peut être servi par n'importe quel hébergeur statique, sans compte ni serveur applicatif dédié.
 
+### GitHub Pages
+
+Le workflow `.github/workflows/deploy-pages.yml` déploie automatiquement le site sur GitHub Pages à chaque push sur la branche `main` (ou sur déclenchement manuel via *Actions → workflow_dispatch*), après passage de `npm run typecheck`, `npm test` et `npm run build`.
+
+Configuration unique à effectuer côté GitHub : *Settings → Pages → Build and deployment → Source: GitHub Actions*.
+
 ## Service de recherche de lieux (Nominatim)
 
 La recherche de POI interroge par défaut le service public OpenStreetMap Nominatim (`https://nominatim.openstreetmap.org/search`). L'URL est modifiable à l'exécution depuis **Paramètres du service de recherche** dans le formulaire de POI.

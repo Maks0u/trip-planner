@@ -1,4 +1,7 @@
-import { Node } from '@tiptap/core'
+import { InputRule, Node, PasteRule } from '@tiptap/core'
+
+const POI_INPUT_REGEX = /\[([^\]]*)\]\(geo:([^,)]*),([^)]*)\)$/
+const POI_PASTE_REGEX = /\[([^\]]*)\]\(geo:([^,)]*),([^)]*)\)/g
 
 export interface PoiAttrs {
   label: string
@@ -65,6 +68,32 @@ export const PoiNode = Node.create({
         contenteditable: 'false',
       },
       formatPoiText(label, lat, lng),
+    ]
+  },
+
+  addInputRules() {
+    return [
+      new InputRule({
+        find: POI_INPUT_REGEX,
+        handler: ({ state, range, match }) => {
+          const [, label, lat, lng] = match
+          const node = this.type.create({ label, lat, lng })
+          state.tr.replaceWith(range.from, range.to, node)
+        },
+      }),
+    ]
+  },
+
+  addPasteRules() {
+    return [
+      new PasteRule({
+        find: POI_PASTE_REGEX,
+        handler: ({ state, range, match }) => {
+          const [, label, lat, lng] = match
+          const node = this.type.create({ label, lat, lng })
+          state.tr.replaceWith(range.from, range.to, node)
+        },
+      }),
     ]
   },
 })

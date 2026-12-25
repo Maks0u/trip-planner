@@ -1,0 +1,113 @@
+import type { JSONContent } from '@tiptap/core'
+import { describe, expect, it } from 'vitest'
+import { derivePoiFeatureCollection } from './map-data'
+
+describe('derivePoiFeatureCollection', () => {
+  it('retourne une FeatureCollection vide pour un document sans POI', () => {
+    const doc: JSONContent = {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Bonjour' }] }],
+    }
+
+    expect(derivePoiFeatureCollection(doc)).toEqual({
+      type: 'FeatureCollection',
+      features: [],
+    })
+  })
+
+  it('produit des points GeoJSON [lng, lat] avec leurs propriétés pour les POIs hors liste et en liste', () => {
+    const doc: JSONContent = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Départ : ' },
+            { type: 'poi', attrs: { label: 'Paris', lat: '48.8566', lng: '2.3522' } },
+          ],
+        },
+        {
+          type: 'bulletList',
+          content: [
+            {
+              type: 'listItem',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [
+                    { type: 'poi', attrs: { label: 'Lyon', lat: '45.7640', lng: '4.8357' } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+
+    const fc = derivePoiFeatureCollection(doc)
+    expect(fc).toEqual({
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [2.3522, 48.8566] },
+          properties: { label: 'Paris', lat: '48.8566', lng: '2.3522' },
+        },
+        {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [4.8357, 45.764] },
+          properties: { label: 'Lyon', lat: '45.7640', lng: '4.8357' },
+        },
+      ],
+    })
+  })
+
+  it('ne fusionne pas les définitions dupliquées ayant les mêmes coordonnées', () => {
+    const doc: JSONContent = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'poi', attrs: { label: 'Tour Eiffel A', lat: '48.8584', lng: '2.2945' } },
+            { type: 'poi', attrs: { label: 'Tour Eiffel B', lat: '48.8584', lng: '2.2945' } },
+          ],
+        },
+      ],
+    }
+
+    const fc = derivePoiFeatureCollection(doc)
+    expect(fc.features).toHaveLength(2)
+    expect(fc.features[0]?.properties.label).toBe('Tour Eiffel A')
+    expect(fc.features[1]?.properties.label).toBe('Tour Eiffel B')
+  })
+
+  it('ignore silencieusement les coordonnées vides, non numériques ou hors limites sans modifier le document', () => {
+    const doc: JSONContent = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'poi', attrs: { label: 'Vide', lat: '', lng: '' } },
+            { type: 'poi', attrs: { label: 'Non numérique', lat: 'nord', lng: '2.3' } },
+            { type: 'poi', attrs: { label: 'Lat hors bornes', lat: '91', lng: '2.3' } },
+            { type: 'poi', attrs: { label: 'Lng hors bornes', lat: '48.8', lng: '-181' } },
+            { type: 'poi', attrs: { label: 'Valide', lat: ' -90 ', lng: ' 180 ' } },
+          ],
+        },
+      ],
+    }
+    const snapshot = structuredClone(doc)
+
+    const fc = derivePoiFeatureCollection(doc)
+    expect(fc.features).toHaveLength(1)
+    expect(fc.features[0]).toEqual({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [180, -90] },
+      properties: { label: 'Valide', lat: ' -90 ', lng: ' 180 ' },
+    })
+    expect(doc).toEqual(snapshot)
+  })
+})

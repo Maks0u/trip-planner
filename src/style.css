@@ -15,9 +15,40 @@ body {
 }
 
 .app {
-  max-width: 720px;
+  max-width: 1400px;
   margin: 0 auto;
-  padding: 2.5rem 1.5rem;
+  padding: 1.5rem;
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.map-pane {
+  position: sticky;
+  top: 1.5rem;
+}
+
+.map-container {
+  height: 70vh;
+  min-height: 420px;
+  border: 1px solid #d9e2ec;
+  border-radius: 8px;
+  overflow: hidden;
+  background-color: #e6eef6;
+}
+
+@media (max-width: 900px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .map-pane {
+    position: static;
+  }
 }
 
 .editor-container .tiptap {

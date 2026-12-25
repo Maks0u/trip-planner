@@ -1,13 +1,16 @@
 import type { Editor } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
 import { createEditor } from './editor'
+import { createMapView, type MapViewOptions } from './map-view'
 
 export interface MountedApp {
   editor: Editor
   destroy: () => void
 }
 
-export function mountApp(root: HTMLElement): MountedApp {
+export interface MountAppOptions extends MapViewOptions {}
+
+export function mountApp(root: HTMLElement, options: MountAppOptions = {}): MountedApp {
   const toolbar = document.createElement('div')
   toolbar.className = 'toolbar'
   toolbar.setAttribute('role', 'toolbar')
@@ -75,9 +78,31 @@ export function mountApp(root: HTMLElement): MountedApp {
   const editorContainer = document.createElement('div')
   editorContainer.className = 'editor-container'
 
-  root.replaceChildren(toolbar, form, editorContainer)
+  const editorPane = document.createElement('section')
+  editorPane.className = 'editor-pane'
+  editorPane.append(toolbar, form, editorContainer)
+
+  const mapContainer = document.createElement('div')
+  mapContainer.className = 'map-container'
+
+  const mapPane = document.createElement('section')
+  mapPane.className = 'map-pane'
+  mapPane.setAttribute('aria-label', 'Carte des POIs')
+  mapPane.appendChild(mapContainer)
+
+  const workspace = document.createElement('div')
+  workspace.className = 'workspace'
+  workspace.append(editorPane, mapPane)
+
+  root.replaceChildren(workspace)
 
   const editor = createEditor(editorContainer)
+  const mapView = createMapView(mapContainer, options)
+  const handleEditorUpdate = () => {
+    mapView.update(editor.getJSON())
+  }
+  editor.on('update', handleEditorUpdate)
+  mapView.update(editor.getJSON())
   let editingPos: number | null = null
 
   const showError = (message: string) => {
@@ -198,6 +223,8 @@ export function mountApp(root: HTMLElement): MountedApp {
       cancelButton.removeEventListener('click', handleCancel)
       form.removeEventListener('submit', handleSubmit)
       editorContainer.removeEventListener('click', handleEditorClick)
+      editor.off('update', handleEditorUpdate)
+      mapView.destroy()
       editor.destroy()
       root.replaceChildren()
     },

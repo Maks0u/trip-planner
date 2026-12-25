@@ -9,12 +9,38 @@ export interface MountedApp {
 export function mountApp(root: HTMLElement): MountedApp {
   const toolbar = document.createElement('div')
   toolbar.className = 'toolbar'
+  toolbar.setAttribute('role', 'toolbar')
+  toolbar.setAttribute('aria-label', 'Mise en forme du document')
 
   const openButton = document.createElement('button')
   openButton.type = 'button'
   openButton.className = 'btn btn-primary'
   openButton.textContent = 'Insérer un POI'
   toolbar.appendChild(openButton)
+
+  const toolbarActions: Array<{
+    label: string
+    run: () => void
+  }> = [
+    { label: 'Paragraphe', run: () => editor.chain().focus().setParagraph().run() },
+    { label: 'Titre', run: () => editor.chain().focus().toggleHeading({ level: 2 }).run() },
+    { label: 'Sous-titre', run: () => editor.chain().focus().toggleHeading({ level: 3 }).run() },
+    { label: 'Gras', run: () => editor.chain().focus().toggleBold().run() },
+    { label: 'Italique', run: () => editor.chain().focus().toggleItalic().run() },
+    { label: 'Liste à puces', run: () => editor.chain().focus().toggleBulletList().run() },
+    { label: 'Annuler', run: () => editor.chain().focus().undo().run() },
+    { label: 'Rétablir', run: () => editor.chain().focus().redo().run() },
+  ]
+
+  const actionListeners: Array<{ button: HTMLButtonElement; handler: () => void }> = []
+  for (const action of toolbarActions) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'btn'
+    button.textContent = action.label
+    toolbar.appendChild(button)
+    actionListeners.push({ button, handler: action.run })
+  }
 
   const form = document.createElement('form')
   form.className = 'poi-form'
@@ -71,6 +97,9 @@ export function mountApp(root: HTMLElement): MountedApp {
     form.hidden = true
   }
 
+  for (const { button, handler } of actionListeners) {
+    button.addEventListener('click', handler)
+  }
   openButton.addEventListener('click', handleOpen)
   cancelButton.addEventListener('click', handleCancel)
   form.addEventListener('submit', handleSubmit)
@@ -78,6 +107,9 @@ export function mountApp(root: HTMLElement): MountedApp {
   return {
     editor,
     destroy() {
+      for (const { button, handler } of actionListeners) {
+        button.removeEventListener('click', handler)
+      }
       openButton.removeEventListener('click', handleOpen)
       cancelButton.removeEventListener('click', handleCancel)
       form.removeEventListener('submit', handleSubmit)

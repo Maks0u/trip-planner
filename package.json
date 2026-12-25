@@ -12,9 +12,14 @@
   },
   "dependencies": {
     "@tiptap/core": "^3.35.3",
+    "@tiptap/extension-bold": "^3.35.3",
     "@tiptap/extension-document": "^3.35.3",
+    "@tiptap/extension-heading": "^3.35.3",
+    "@tiptap/extension-italic": "^3.35.3",
+    "@tiptap/extension-list": "^3.35.3",
     "@tiptap/extension-paragraph": "^3.35.3",
     "@tiptap/extension-text": "^3.35.3",
+    "@tiptap/extensions": "^3.35.3",
     "@tiptap/pm": "^3.35.3"
   },
   "devDependencies": {

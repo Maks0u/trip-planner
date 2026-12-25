@@ -1,5 +1,12 @@
 import type { JSONContent } from '@tiptap/core'
-import { AttributionControl, Map as MapLibreMap, NavigationControl, Popup } from 'maplibre-gl'
+import {
+  AttributionControl,
+  Map as MapLibreMap,
+  NavigationControl,
+  Popup,
+  setWorkerUrl,
+} from 'maplibre-gl'
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import {
   computePoiBounds,
@@ -16,6 +23,7 @@ export const DEFAULT_MAP_ZOOM = 2
 export const SINGLE_POI_ZOOM = 12
 export const FIT_BOUNDS_PADDING = 48
 export const FIT_BOUNDS_MAX_ZOOM = 14
+export const FIT_BOUNDS_MAX_DURATION = 3000
 export const ROUTE_SOURCE_ID = 'routes'
 export const ROUTE_LAYER_ID = 'routes-line'
 export const POI_SOURCE_ID = 'pois'
@@ -24,6 +32,10 @@ export const POI_CLUSTER_COUNT_LAYER_ID = 'pois-cluster-count'
 export const POI_LAYER_ID = 'pois-circle'
 export const POI_CLUSTER_MAX_ZOOM = 14
 export const POI_CLUSTER_RADIUS = 50
+export const MAP_LOAD_ERROR_MESSAGE =
+  'Impossible de charger la carte. Vérifiez votre connexion puis rechargez la page.'
+
+setWorkerUrl(workerUrl)
 
 export type MapGeoJSONData = PoiFeatureCollection | RouteFeatureCollection
 
@@ -74,6 +86,7 @@ export type MapPopupFactory = () => PopupInstanceLike
 export interface MapFitBoundsOptions {
   padding?: number
   maxZoom?: number
+  maxDuration?: number
 }
 
 export interface MapUpdateOptions {
@@ -101,6 +114,7 @@ export interface MapViewOptions {
   styleUrl?: string
   mapFactory?: MapViewFactory
   popupFactory?: MapPopupFactory
+  onLoadError?: (message: string) => void
 }
 
 export interface MapView {
@@ -174,19 +188,34 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
   const factory = options.mapFactory ?? defaultMapFactory
   const popupFactory = options.popupFactory ?? defaultPopupFactory
 
+  container.dataset.mapStatus = 'loading'
+  container.dataset.mapIdle = 'false'
+
+  let loaded = false
+  let destroyed = false
+  let errorNotified = false
+  const notifyLoadError = () => {
+    if (destroyed || errorNotified) return
+    errorNotified = true
+    container.dataset.mapStatus = 'error'
+    options.onLoadError?.(MAP_LOAD_ERROR_MESSAGE)
+  }
+
   let map: MapInstanceLike | null = null
   try {
     map = factory(container, styleUrl)
   } catch {
+    notifyLoadError()
     return {
       update() {},
       fitToPois() {},
-      destroy() {},
+      destroy() {
+        delete container.dataset.mapStatus
+        delete container.dataset.mapIdle
+      },
     }
   }
 
-  let loaded = false
-  let destroyed = false
   let interactionsBound = false
   let pendingFit = false
   let activePopup: PopupInstanceLike | null = null
@@ -201,6 +230,7 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
 
   const applyFitToPois = () => {
     if (destroyed || !map) return
+    container.dataset.mapIdle = 'false'
     const { features } = pendingPoiData
     if (features.length === 0) {
       map.easeTo?.({ center: DEFAULT_MAP_CENTER, zoom: DEFAULT_MAP_ZOOM })
@@ -212,7 +242,11 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
     }
     const bounds = computePoiBounds(pendingPoiData)
     if (bounds) {
-      map.fitBounds?.(bounds, { padding: FIT_BOUNDS_PADDING, maxZoom: FIT_BOUNDS_MAX_ZOOM })
+      map.fitBounds?.(bounds, {
+        padding: FIT_BOUNDS_PADDING,
+        maxZoom: FIT_BOUNDS_MAX_ZOOM,
+        maxDuration: FIT_BOUNDS_MAX_DURATION,
+      })
     }
   }
 
@@ -288,10 +322,26 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
 
   const handleError = () => {
     // Une panne du fond de carte ne doit ni lever d'exception ni altérer le document.
+    if (!loaded) {
+      notifyLoadError()
+    }
+  }
+
+  const handleIdle = () => {
+    if (!destroyed) {
+      container.dataset.mapIdle = 'true'
+    }
+  }
+
+  const handleMoveStart = () => {
+    if (!destroyed) {
+      container.dataset.mapIdle = 'false'
+    }
   }
 
   const handleLoad = () => {
     loaded = true
+    container.dataset.mapStatus = 'ready'
     if (destroyed || !map) return
     if (!map.getSource(ROUTE_SOURCE_ID)) {
       map.addSource(ROUTE_SOURCE_ID, {
@@ -378,6 +428,9 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
 
   map.on('error', handleError)
   map.on('load', handleLoad)
+  map.on('idle', handleIdle)
+  map.on('moveend', handleIdle)
+  map.on('movestart', handleMoveStart)
 
   return {
     update(doc: JSONContent, updateOptions?: MapUpdateOptions) {
@@ -400,9 +453,14 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
       activePopup?.remove()
       activePopup = null
       setCursor('')
+      delete container.dataset.mapStatus
+      delete container.dataset.mapIdle
       if (map) {
         map.off?.('error', handleError)
         map.off?.('load', handleLoad)
+        map.off?.('idle', handleIdle)
+        map.off?.('moveend', handleIdle)
+        map.off?.('movestart', handleMoveStart)
         if (interactionsBound) {
           map.off?.('click', POI_CLUSTER_LAYER_ID, handleClusterClick)
           map.off?.('click', POI_LAYER_ID, handlePoiClick)

@@ -38,6 +38,20 @@ body {
   margin-bottom: 0.75rem;
 }
 
+.map-error {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.85rem;
+  color: #b91c1c;
+  background-color: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+}
+
+.map-error[hidden] {
+  display: none;
+}
+
 .map-container {
   height: 70vh;
   min-height: 420px;

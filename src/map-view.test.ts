@@ -6,6 +6,7 @@ import { DOCUMENT_STORAGE_KEY } from './document-storage'
 import type { PoiFeatureCollection, RouteFeatureCollection } from './map-data'
 import {
   DEFAULT_MAP_STYLE_URL,
+  FIT_BOUNDS_MAX_DURATION,
   POI_LAYER_ID,
   POI_SOURCE_ID,
   ROUTE_LAYER_ID,
@@ -51,6 +52,7 @@ vi.mock('maplibre-gl', () => ({
   NavigationControl: mapLibreMocks.NavigationControl,
   AttributionControl: mapLibreMocks.AttributionControl,
   Popup: mapLibreMocks.Popup,
+  setWorkerUrl: vi.fn(),
 }))
 
 type TestFeatureCollection = PoiFeatureCollection | RouteFeatureCollection
@@ -340,15 +342,60 @@ describe('createMapView', () => {
     })
   })
 
-  it('gère les erreurs du fond de carte sans lever d’exception', () => {
+  it('gère les erreurs du fond de carte sans lever d’exception et signale l’échec initial', () => {
+    const fake = createFakeMap()
+    const container = document.createElement('div')
+    const onLoadError = vi.fn()
+
+    createMapView(container, { mapFactory: () => fake.map, onLoadError })
+    expect(container.dataset.mapStatus).toBe('loading')
+
+    expect(() => {
+      fake.emit('error', { error: new Error('Tuiles indisponibles') })
+      fake.emit('error', { error: new Error('Nouvelle tentative') })
+    }).not.toThrow()
+
+    expect(container.dataset.mapStatus).toBe('error')
+    expect(onLoadError).toHaveBeenCalledTimes(1)
+  })
+
+  it('signale une erreur si l’initialisation de la carte échoue', () => {
+    const container = document.createElement('div')
+    const onLoadError = vi.fn()
+
+    const view = createMapView(container, {
+      mapFactory: () => {
+        throw new Error('WebGL indisponible')
+      },
+      onLoadError,
+    })
+
+    expect(container.dataset.mapStatus).toBe('error')
+    expect(onLoadError).toHaveBeenCalledTimes(1)
+    expect(() => {
+      view.update({ type: 'doc', content: [] })
+      view.fitToPois()
+      view.destroy()
+    }).not.toThrow()
+  })
+
+  it('expose les états de chargement et de caméra stable', () => {
     const fake = createFakeMap()
     const container = document.createElement('div')
 
     createMapView(container, { mapFactory: () => fake.map })
+    expect(container.dataset.mapStatus).toBe('loading')
+    expect(container.dataset.mapIdle).toBe('false')
 
-    expect(() => {
-      fake.emit('error', { error: new Error('Tuiles indisponibles') })
-    }).not.toThrow()
+    fake.emit('load')
+    expect(container.dataset.mapStatus).toBe('ready')
+
+    fake.emit('movestart')
+    expect(container.dataset.mapIdle).toBe('false')
+    fake.emit('moveend')
+    expect(container.dataset.mapIdle).toBe('true')
+    fake.emit('idle')
+    expect(container.dataset.mapIdle).toBe('true')
   })
 
   it('active le clustering natif sur la source pois et configure les couches de clusters et points après routes-line', () => {
@@ -645,7 +692,7 @@ describe('createMapView', () => {
         [-4.4861, 43.2965],
         [5.3698, 48.8566],
       ],
-      { padding: 48, maxZoom: 14 },
+      { padding: 48, maxZoom: 14, maxDuration: FIT_BOUNDS_MAX_DURATION },
     )
     expect(fake.easeTo).not.toHaveBeenCalled()
   })
@@ -780,7 +827,7 @@ describe('Intégration éditeur / carte dans mountApp', () => {
         [2.3522, 43.7102],
         [7.262, 48.8566],
       ],
-      { padding: 48, maxZoom: 14 },
+      { padding: 48, maxZoom: 14, maxDuration: FIT_BOUNDS_MAX_DURATION },
     )
   })
 
@@ -848,7 +895,7 @@ describe('Intégration éditeur / carte dans mountApp', () => {
         [1.4442, 43.6047],
         [3.0573, 50.6292],
       ],
-      { padding: 48, maxZoom: 14 },
+      { padding: 48, maxZoom: 14, maxDuration: FIT_BOUNDS_MAX_DURATION },
     )
     expect(fake.easeTo).not.toHaveBeenCalled()
   })
@@ -898,7 +945,7 @@ describe('Intégration éditeur / carte dans mountApp', () => {
         [-1.5536, 47.2184],
         [7.7521, 48.5734],
       ],
-      { padding: 48, maxZoom: 14 },
+      { padding: 48, maxZoom: 14, maxDuration: FIT_BOUNDS_MAX_DURATION },
     )
 
     const docBeforeError = app.editor.getJSON()

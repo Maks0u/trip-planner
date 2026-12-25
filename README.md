@@ -22,6 +22,23 @@ npm install
 | `npm test` | Exécute les tests automatisés (`vitest run`) |
 | `npm run build` | Produit le build statique dans `dist/` (`vite build`) |
 | `npm run preview` | Sert localement le build de production produit dans `dist/` |
+| `npm run test:e2e` | Construit le site puis exécute les tests Playwright hermétiques sous `/trip-planner/` |
+| `npm run test:e2e:pages` | Exécute le smoke test réel sur le site GitHub Pages publié |
+| `npm run serve:e2e` | Sert le build `dist/` sous `/trip-planner/` pour l’inspecter ou cibler manuellement le smoke test |
+
+## Tests de bout en bout (Playwright)
+
+Installer Chromium et ses dépendances système une fois sur le poste :
+
+```bash
+npx playwright install --with-deps chromium
+```
+
+La suite locale `npm run test:e2e` sert le build de production sous `/trip-planner/` avec un style de carte minimal local et une recherche Nominatim simulée. Elle couvre la visibilité des POIs sur la carte, le rechargement local, l'import/export JSON, la recherche simulée, les itinéraires, les clusters et l'échec visible du fond de carte. Les captures d'écran ne concernent que le canvas local déterministe pour les itinéraires et clusters.
+
+Le smoke test `npm run test:e2e:pages` cible par défaut `https://maks0u.github.io/trip-planner/` (surchargeable avec `PAGES_URL`) et utilise réellement OpenFreeMap. Il s'exécute après le déploiement : un échec signale une publication défaillante mais n'annule pas automatiquement la version en ligne.
+
+En cas d'échec, les captures, traces, vidéos et rapports JUnit/HTML sont conservés dans `test-results/` et `playwright-report/`, puis publiés comme artefacts GitHub Actions pendant 30 jours.
 
 ## Déploiement statique
 
@@ -29,7 +46,7 @@ Le résultat de `npm run build` dans le dossier `dist/` est autonome et peut êt
 
 ### GitHub Pages
 
-Le workflow `.github/workflows/deploy-pages.yml` déploie automatiquement le site sur GitHub Pages à chaque push sur la branche `main` (ou sur déclenchement manuel via *Actions → workflow_dispatch*), après passage de `npm run typecheck`, `npm test` et `npm run build`.
+Le workflow `.github/workflows/deploy-pages.yml` exécute les vérifications sur les pull requests et les pushes vers `develop` ou `main`. Sur `main` (ou sur déclenchement manuel via *Actions → workflow_dispatch*), il déploie le site sur GitHub Pages après passage de `npm run typecheck`, `npm test`, des tests Playwright locaux et de `npm run build`, puis lance le smoke test réel du site publié.
 
 Configuration unique à effectuer côté GitHub : *Settings → Pages → Build and deployment → Source: GitHub Actions*.
 

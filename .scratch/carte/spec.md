@@ -60,6 +60,8 @@ La spec Document et éditeur définit le contenu source, les POIs et les listes 
 - Tester, au niveau de l'interface, la mise à jour après édition, le cadrage à l'ouverture/import, l'absence de recadrage à chaque modification, le recadrage à la demande et la vue générale sans point affichable.
 - Tester les interactions observables des marqueurs et clusters et couvrir un document représentatif de centaines à milliers de POIs, sans imposer un seuil de performance universel ni retester l'algorithme interne de clustering.
 - Tester qu'une indisponibilité simulée du fond ne détruit pas le document. Les tests ne doivent pas dépendre de la disponibilité des services externes.
+- Exception unique à l'indépendance des services externes : un smoke test post-déploiement vérifie le site GitHub Pages publié et OpenFreeMap réels. Il signale une publication potentiellement défaillante sans restaurer automatiquement une version antérieure ; les tests locaux restent entièrement hermétiques.
+- Les comparaisons d'images éventuelles sont limitées à un canvas local déterministe et servent uniquement à vérifier la présence des itinéraires et clusters. Elles ne constituent pas une garantie d'apparence avec OpenFreeMap.
 - Aucun code ni exemple de tests existants n'a été identifié dans le dépôt. L'import/export du document est couvert dans la spec Document et éditeur.
 
 ## Out of Scope

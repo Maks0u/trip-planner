@@ -212,10 +212,15 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
   const mapContainer = document.createElement('div')
   mapContainer.className = 'map-container'
 
+  const mapError = document.createElement('p')
+  mapError.className = 'map-error'
+  mapError.setAttribute('role', 'alert')
+  mapError.hidden = true
+
   const mapPane = document.createElement('section')
   mapPane.className = 'map-pane'
   mapPane.setAttribute('aria-label', 'Carte des POIs')
-  mapPane.append(mapToolbar, mapContainer)
+  mapPane.append(mapToolbar, mapError, mapContainer)
 
   const workspace = document.createElement('div')
   workspace.className = 'workspace'
@@ -243,7 +248,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): Moun
   }
 
   const editor = createEditor(editorContainer, initialContent)
-  const mapView = createMapView(mapContainer, options)
+  const mapView = createMapView(mapContainer, {
+    ...options,
+    onLoadError(message) {
+      mapError.textContent = message
+      mapError.hidden = false
+      options.onLoadError?.(message)
+    },
+  })
   const persistDocument = () => {
     const result = saveDocument(storage, {
       title: titleField.input.value,

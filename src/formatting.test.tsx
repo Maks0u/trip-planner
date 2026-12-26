@@ -2,11 +2,12 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { App } from './App'
+import { noopMapFactory } from './test/fake-map'
 
 describe('Toolbar Simple Editor', () => {
   it('applique les titres H1, H5, H6 et revient au paragraphe avec focus rendu à l’éditeur', async () => {
     const user = userEvent.setup()
-    const { container } = render(<App storage={null} />)
+    const { container } = render(<App storage={null} mapFactory={noopMapFactory} />)
     const editor = screen.getByLabelText('Contenu du voyage')
     await user.click(editor)
 
@@ -31,7 +32,7 @@ describe('Toolbar Simple Editor', () => {
 
   it('reflète les états actifs gras/italique/liste et gère annuler/rétablir au clavier', async () => {
     const user = userEvent.setup()
-    render(<App storage={null} />)
+    render(<App storage={null} mapFactory={noopMapFactory} />)
     const editor = screen.getByLabelText('Contenu du voyage')
     await user.click(editor)
 

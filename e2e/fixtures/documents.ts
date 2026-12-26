@@ -40,7 +40,7 @@ export function documentFile(title: string, content: unknown[]) {
 
 export async function importDocument(page: Page, name: string, payload: unknown): Promise<void> {
   const chooserPromise = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Importer' }).click()
+  await page.getByRole('button', { name: 'Importer', exact: true }).click()
   const chooser = await chooserPromise
   await chooser.setFiles({
     name,

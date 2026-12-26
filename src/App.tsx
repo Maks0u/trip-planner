@@ -2,6 +2,7 @@ import type { Content, JSONContent } from '@tiptap/core'
 import { useEditor } from '@tiptap/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { DocumentBar } from './components/document-bar'
+import { MapPane } from './components/map-pane'
 import { SimpleEditor } from '@/components/tiptap-templates/simple/simple-editor'
 import {
   DOCUMENT_FORMAT_VERSION,
@@ -29,10 +30,8 @@ export interface AppProps {
 }
 
 export function App(props: AppProps) {
-  // mapFactory, geocoding et styleUrl seront consommés par les tickets 04/06.
-  void props.mapFactory
+  // geocoding sera consommé par le ticket 06.
   void props.geocoding
-  void props.styleUrl
 
   const [fallbackStorage] = useState<DocumentStorage | null>(() =>
     props.storage === undefined ? getDefaultDocumentStorage() : null,
@@ -195,9 +194,11 @@ export function App(props: AppProps) {
             <SimpleEditor editor={editor} documentGeneration={documentGeneration} />
           </section>
 
-          <section className="map-pane" aria-label="Carte des POIs">
-            <div className="map-placeholder">Carte</div>
-          </section>
+          <MapPane
+            editor={editor}
+            styleUrl={props.styleUrl}
+            mapFactory={props.mapFactory}
+          />
         </div>
       </main>
     </DocumentLifecycleContext.Provider>

@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
+import { noopMapFactory } from './test/fake-map'
 import { serializeDocumentFile, type TripDocumentFile } from './document-file'
 import { DOCUMENT_STORAGE_KEY, type DocumentStorage } from './document-storage'
 
@@ -65,7 +66,7 @@ describe('Cycle de vie du document (React)', () => {
     const storage = createMemoryStorage({
       [DOCUMENT_STORAGE_KEY]: serializeDocumentFile(savedFile()),
     })
-    render(<App storage={storage} />)
+    render(<App storage={storage} mapFactory={noopMapFactory} />)
 
     const titleInput = screen.getByLabelText('Titre du document')
     expect(titleInput).toHaveValue('Voyage en Bretagne')
@@ -82,7 +83,7 @@ describe('Cycle de vie du document (React)', () => {
   it('sauvegarde automatiquement le titre et l’éditeur sous la clé existante', async () => {
     const user = userEvent.setup()
     const storage = createMemoryStorage()
-    render(<App storage={storage} />)
+    render(<App storage={storage} mapFactory={noopMapFactory} />)
 
     const titleInput = screen.getByLabelText('Titre du document')
     await user.type(titleInput, 'Road trip Alpes')
@@ -121,7 +122,7 @@ describe('Cycle de vie du document (React)', () => {
         clicks.push(this)
       })
 
-    render(<App storage={failingStorage} />)
+    render(<App storage={failingStorage} mapFactory={noopMapFactory} />)
     await user.type(screen.getByLabelText('Titre du document'), 'Test quota')
 
     const alert = await screen.findByRole('alert')
@@ -137,7 +138,7 @@ describe('Cycle de vie du document (React)', () => {
     const user = userEvent.setup()
     const storage = createMemoryStorage()
     const confirmMock = vi.fn(() => false)
-    render(<App storage={storage} confirm={confirmMock} />)
+    render(<App storage={storage} confirm={confirmMock} mapFactory={noopMapFactory} />)
 
     await user.type(screen.getByLabelText('Titre du document'), 'Brouillon')
     await user.click(screen.getByLabelText('Contenu du voyage'))
@@ -168,7 +169,7 @@ describe('Cycle de vie du document (React)', () => {
       [DOCUMENT_STORAGE_KEY]: serializeDocumentFile(savedFile('Titre conservé')),
     })
     const confirmMock = vi.fn(() => true)
-    render(<App storage={storage} confirm={confirmMock} />)
+    render(<App storage={storage} confirm={confirmMock} mapFactory={noopMapFactory} />)
 
     const undoBefore = screen.getByRole('button', { name: 'Annuler' })
     expect(undoBefore).toBeDisabled()
@@ -195,7 +196,7 @@ describe('Cycle de vie du document (React)', () => {
     const user = userEvent.setup()
     const storage = createMemoryStorage()
     const confirmMock = vi.fn(() => false)
-    render(<App storage={storage} confirm={confirmMock} />)
+    render(<App storage={storage} confirm={confirmMock} mapFactory={noopMapFactory} />)
 
     await user.type(screen.getByLabelText('Titre du document'), 'Travail en cours')
     await user.click(screen.getByLabelText('Contenu du voyage'))
@@ -226,7 +227,7 @@ describe('Cycle de vie du document (React)', () => {
   })
 
   it('se démonte proprement même si une lecture de fichier est en cours', async () => {
-    const { unmount } = render(<App storage={createMemoryStorage()} />)
+    const { unmount } = render(<App storage={createMemoryStorage()} mapFactory={noopMapFactory} />)
     await uploadJson(serializeDocumentFile(savedFile()))
     expect(() => unmount()).not.toThrow()
   })

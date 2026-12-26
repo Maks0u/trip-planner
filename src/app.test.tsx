@@ -1,10 +1,11 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { App } from './App'
+import { noopMapFactory } from './test/fake-map'
 
 describe('Shell React de l’application', () => {
   it('affiche la zone de bandeau, la grille éditeur/carte et la toolbar francisée sans contrôle retiré', () => {
-    const { container } = render(<App storage={null} />)
+    const { container } = render(<App storage={null} mapFactory={noopMapFactory} />)
 
     expect(screen.getByLabelText('Barre de document')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Éditeur du voyage' })).toBeInTheDocument()
@@ -31,7 +32,7 @@ describe('Shell React de l’application', () => {
   })
 
   it('nettoie le DOM de l’éditeur lors du démontage', () => {
-    const { container, unmount } = render(<App storage={null} />)
+    const { container, unmount } = render(<App storage={null} mapFactory={noopMapFactory} />)
     expect(container.querySelector('.ProseMirror')).not.toBeNull()
     unmount()
     expect(container).toBeEmptyDOMElement()

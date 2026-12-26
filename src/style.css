@@ -25,9 +25,88 @@ body { margin: 0; }
   width: 100%;
   min-height: 3rem;
   margin-bottom: 1.5rem;
+  padding: 0.85rem 1rem;
   background: #ffffff;
   border: 1px solid #d9e2ec;
   border-radius: 8px;
+}
+
+.document-bar-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.document-title-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 16rem;
+  flex: 1 1 20rem;
+  max-width: 34rem;
+}
+
+.document-title-field label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.document-title-field input {
+  padding: 0.45rem 0.65rem;
+  font: inherit;
+  border: 1px solid #bcccdc;
+  border-radius: 6px;
+}
+
+.document-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.btn {
+  padding: 0.45rem 0.85rem;
+  font: inherit;
+  cursor: pointer;
+  background: #f8fafc;
+  border: 1px solid #bcccdc;
+  border-radius: 6px;
+}
+
+.btn:hover { background: #eef2f6; }
+
+.document-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.document-error,
+.document-warning {
+  margin: 0.6rem 0 0;
+  padding: 0.45rem 0.65rem;
+  font-size: 0.9rem;
+  border-radius: 6px;
+}
+
+.document-error {
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+}
+
+.document-warning {
+  color: #92400e;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
 }
 
 .workspace {

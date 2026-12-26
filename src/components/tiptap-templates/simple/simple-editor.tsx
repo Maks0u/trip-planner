@@ -13,14 +13,20 @@ import "@/components/tiptap-node/list-node/list-node.scss"
 import "@/components/tiptap-node/heading-node/heading-node.scss"
 import "@/components/tiptap-node/paragraph-node/paragraph-node.scss"
 import "./simple-editor.scss"
+import { DocumentLifecycleContext } from "@/document-lifecycle-context"
 
 const HEADING_LEVELS = [1, 2, 3, 4, 5, 6] as const
 
 export interface SimpleEditorProps {
   editor: Editor | null
+  /**
+   * Compteur incrémenté à chaque remplacement de document ; les popovers POI
+   * (tickets 06/07) l'utilisent pour se fermer et se réinitialiser.
+   */
+  documentGeneration?: number
 }
 
-export function SimpleEditor({ editor }: SimpleEditorProps) {
+export function SimpleEditor({ editor, documentGeneration = 0 }: SimpleEditorProps) {
   const toolbarRef = useRef<HTMLDivElement>(null)
   const paragraphState = useEditorState({
     editor,
@@ -32,6 +38,7 @@ export function SimpleEditor({ editor }: SimpleEditorProps) {
 
   return (
     <div className="simple-editor-wrapper">
+      <DocumentLifecycleContext.Provider value={{ documentGeneration }}>
       <EditorContext.Provider value={{ editor }}>
         <Toolbar
           ref={toolbarRef}
@@ -77,6 +84,7 @@ export function SimpleEditor({ editor }: SimpleEditorProps) {
           className="simple-editor-content"
         />
       </EditorContext.Provider>
+      </DocumentLifecycleContext.Provider>
     </div>
   )
 }

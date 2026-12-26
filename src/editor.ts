@@ -7,6 +7,7 @@ import { BulletList, ListItem } from '@tiptap/extension-list'
 import Paragraph from '@tiptap/extension-paragraph'
 import Text from '@tiptap/extension-text'
 import { UndoRedo } from '@tiptap/extensions'
+import { EditorState } from '@tiptap/pm/state'
 import { PoiNode } from './poi'
 
 export const FlatListItem = ListItem.extend({
@@ -50,4 +51,22 @@ export function createEditor(element: HTMLElement, content: Content = ''): Edito
     extensions: createEditorExtensions(),
     content,
   })
+}
+
+/**
+ * Vide explicitement l'historique undo/redo ProseMirror (clearHistory) sans
+ * modifier le document courant, puis notifie TipTap pour rafraîchir l'UI.
+ */
+export function clearEditorHistory(editor: Editor): void {
+  const { state, view } = editor
+  if (editor.isDestroyed) return
+  const freshState = EditorState.create({
+    schema: state.schema,
+    doc: state.doc,
+    selection: state.selection,
+    storedMarks: state.storedMarks,
+    plugins: state.plugins,
+  })
+  view.updateState(freshState)
+  view.dispatch(freshState.tr.setMeta('addToHistory', false))
 }

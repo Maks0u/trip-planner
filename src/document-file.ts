@@ -22,7 +22,7 @@ const MARK_KEYS = new Set(['type'])
 const POI_NODE_KEYS = new Set(['type', 'attrs'])
 const MARK_TYPES = new Set(['bold', 'italic'])
 const POI_ATTR_KEYS = new Set(['label', 'lat', 'lng'])
-const ALLOWED_HEADING_LEVELS = new Set([2, 3])
+const ALLOWED_HEADING_LEVELS = new Set([1, 2, 3, 4, 5, 6])
 
 export function serializeDocumentFile(file: TripDocumentFile): string {
   return JSON.stringify(file, null, 2)
@@ -170,7 +170,7 @@ function validateHeadingNode(node: Record<string, unknown>): string | null {
   }
 
   if (typeof node.attrs.level !== 'number' || !ALLOWED_HEADING_LEVELS.has(node.attrs.level)) {
-    return 'Niveau de titre non pris en charge (seuls les niveaux 2 et 3 sont acceptés).'
+    return 'Niveau de titre non pris en charge (seuls les niveaux 1 à 6 sont acceptés).'
   }
 
   return validateOptionalInlineContent(node.content, 'heading')

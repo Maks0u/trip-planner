@@ -225,10 +225,10 @@ describe('document-file (format JSON versionné)', () => {
       // Nœud inconnu
       { type: 'doc', content: [{ type: 'blockquote', content: [{ type: 'paragraph' }] }] },
       // Heading level non supporté
-      {
+      ...([0, 7, -1, '2', 2.5] as const).map((level) => ({
         type: 'doc',
-        content: [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'H1' }] }],
-      },
+        content: [{ type: 'heading', attrs: { level }, content: [{ type: 'text', text: 'H' }] }],
+      })),
       // Marque inconnue
       {
         type: 'doc',
@@ -309,6 +309,25 @@ describe('document-file (format JSON versionné)', () => {
     for (const doc of cases) {
       const result = parseDocumentFile(JSON.stringify({ title: 'Test', version: 1, doc }))
       expect(result.ok).toBe(false)
+    }
+  })
+
+  it('accepte les titres de niveaux 1 à 6 (y compris les anciens fichiers H2/H3)', () => {
+    for (const level of [1, 2, 3, 4, 5, 6]) {
+      const doc: JSONContent = {
+        type: 'doc',
+        content: [
+          { type: 'heading', attrs: { level }, content: [{ type: 'text', text: `Titre H${level}` }] },
+        ],
+      }
+      const result = parseDocumentFile(
+        JSON.stringify({ title: `Voyage H${level}`, version: 1, doc }),
+      )
+      expect(result.ok).toBe(true)
+      if (result.ok) {
+        expect(result.value.doc).toEqual(doc)
+        expect(result.value.version).toBe(1)
+      }
     }
   })
 

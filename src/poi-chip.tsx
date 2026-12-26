@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react'
 import {
   Popover,
@@ -6,13 +6,10 @@ import {
   PopoverTrigger,
 } from '@/components/tiptap-ui-primitive/popover'
 import { createGeocodingService } from './geocoding'
+import { formatPoiLabel } from './poi-label'
 import { PoiPopoverForm } from './poi-popover-form'
 import { usePoiPopover } from './poi-popover-context'
 import { deletePoiAtPosition, updatePoiAtPosition } from './poi-transactions'
-
-export function formatPoiLabel(label: string): string {
-  return label !== '' ? label : 'POI'
-}
 
 export function PoiChip({ node, editor, getPos }: NodeViewProps) {
   const { openKey, setOpenKey, closePopover, geocodingService: contextService } = usePoiPopover()
@@ -22,7 +19,19 @@ export function PoiChip({ node, editor, getPos }: NodeViewProps) {
   const label = String(node.attrs.label ?? '')
   const lat = String(node.attrs.lat ?? '')
   const lng = String(node.attrs.lng ?? '')
-  const pos = getPos()
+  const [pos, setPos] = useState(() => getPos())
+
+  useEffect(() => {
+    const syncPos = () => {
+      const currentPos = getPos()
+      setPos((prevPos) => (prevPos === currentPos ? prevPos : currentPos))
+    }
+    editor.on('transaction', syncPos)
+    syncPos()
+    return () => {
+      editor.off('transaction', syncPos)
+    }
+  }, [editor, getPos])
   const popoverKey = typeof pos === 'number' ? (`edit:${pos}` as const) : null
   const isOpen = popoverKey !== null && openKey === popoverKey
 

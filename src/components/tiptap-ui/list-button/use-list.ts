@@ -7,8 +7,6 @@ import { useTiptapEditor } from "@/hooks/use-tiptap-editor"
 
 // --- Icons ---
 import { ListIcon } from "@/components/tiptap-icons/list-icon"
-import { ListOrderedIcon } from "@/components/tiptap-icons/list-ordered-icon"
-import { ListTodoIcon } from "@/components/tiptap-icons/list-todo-icon"
 
 // --- Lib ---
 import {
@@ -20,7 +18,7 @@ import {
   selectionWithinConvertibleTypes,
 } from "@/lib/tiptap-utils"
 
-export type ListType = "bulletList" | "orderedList" | "taskList"
+export type ListType = "bulletList"
 
 /**
  * Configuration for the list functionality
@@ -47,20 +45,14 @@ export interface UseListConfig {
 
 export const listIcons = {
   bulletList: ListIcon,
-  orderedList: ListOrderedIcon,
-  taskList: ListTodoIcon,
 }
 
 export const listLabels: Record<ListType, string> = {
   bulletList: "Liste à puces",
-  orderedList: "Liste numérotée",
-  taskList: "Liste de tâches",
 }
 
 export const LIST_SHORTCUT_KEYS: Record<ListType, string> = {
   bulletList: "mod+shift+8",
-  orderedList: "mod+shift+7",
-  taskList: "mod+shift+9",
 }
 
 /**
@@ -76,16 +68,7 @@ export function canToggleList(
     return false
 
   if (!turnInto) {
-    switch (type) {
-      case "bulletList":
-        return editor.can().toggleBulletList()
-      case "orderedList":
-        return editor.can().toggleOrderedList()
-      case "taskList":
-        return editor.can().toggleList("taskList", "taskItem")
-      default:
-        return false
-    }
+    return editor.can().toggleBulletList()
   }
 
   // Ensure selection is in nodes we're allowed to convert
@@ -104,19 +87,7 @@ export function canToggleList(
 
   // Either we can set list directly on the selection,
   // or we can clear formatting/nodes to arrive at a list.
-  switch (type) {
-    case "bulletList":
-      return editor.can().toggleBulletList() || editor.can().clearNodes()
-    case "orderedList":
-      return editor.can().toggleOrderedList() || editor.can().clearNodes()
-    case "taskList":
-      return (
-        editor.can().toggleList("taskList", "taskItem") ||
-        editor.can().clearNodes()
-      )
-    default:
-      return false
-  }
+  return editor.can().toggleBulletList() || editor.can().clearNodes()
 }
 
 /**
@@ -125,16 +96,7 @@ export function canToggleList(
 export function isListActive(editor: Editor | null, type: ListType): boolean {
   if (!editor || !editor.isEditable) return false
 
-  switch (type) {
-    case "bulletList":
-      return editor.isActive("bulletList")
-    case "orderedList":
-      return editor.isActive("orderedList")
-    case "taskList":
-      return editor.isActive("taskList")
-    default:
-      return false
-  }
+  return editor.isActive(type)
 }
 
 /**
@@ -216,16 +178,7 @@ export function toggleList(editor: Editor | null, type: ListType): boolean {
         .run()
     } else {
       // Wrap in specific list type
-      const toggleMap: Record<ListType, () => typeof chain> = {
-        bulletList: () => chain.toggleBulletList(),
-        orderedList: () => chain.toggleOrderedList(),
-        taskList: () => chain.toggleList("taskList", "taskItem"),
-      }
-
-      const toggle = toggleMap[type]
-      if (!toggle) return false
-
-      toggle().run()
+      chain.toggleBulletList().run()
     }
 
     editor.chain().focus().selectTextblockEnd().run()

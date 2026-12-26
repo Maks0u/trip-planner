@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { DOCUMENT_STORAGE_KEY } from './document-storage'
+import { POI_EDIT_REQUEST_EVENT } from './poi-edit-event'
 import type { MapViewFactory } from './map-view'
 import { noopMapFactory } from './test/fake-map'
 
@@ -96,6 +97,48 @@ describe('Popover d’édition et de suppression POI', () => {
     expect(editor.state.doc.textContent).toContain('Note Départ ')
   })
 
+  it('ouvre la bonne chip après insertion de texte avant elle (clic et demande par position courante)', async () => {
+    const user = userEvent.setup()
+    const doc: JSONContent = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'poi', attrs: { label: 'Premier', lat: '1', lng: '2' } },
+            { type: 'text', text: ' puis ' },
+            { type: 'poi', attrs: { label: 'Second', lat: '48.85', lng: '2.35' } },
+          ],
+        },
+      ],
+    }
+    renderApp(doc)
+    await waitFor(() => expect(document.querySelectorAll('[data-type="poi"]')).toHaveLength(2))
+    const editor = getEditor()
+    const secondChip = document.querySelectorAll<HTMLElement>('[data-type="poi"]')[1]
+
+    editor.commands.setTextSelection(1)
+    editor.commands.insertContent('Préface longue ')
+
+    await user.click(secondChip)
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByLabelText('Libellé')).toHaveValue('Second')
+    expect(within(dialog).getByLabelText('Latitude')).toHaveValue('48.85')
+    await user.click(within(dialog).getByRole('button', { name: 'Annuler' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    let secondPos = -1
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'poi' && node.attrs.label === 'Second') secondPos = pos
+    })
+    fireEvent(
+      window,
+      new CustomEvent(POI_EDIT_REQUEST_EVENT, { detail: { pos: secondPos } }),
+    )
+    const reopened = await screen.findByRole('dialog')
+    expect(within(reopened).getByLabelText('Libellé')).toHaveValue('Second')
+  })
+
   it('ouvre par Entrée sur NodeSelection et laisse passer Entrée hors NodeSelection POI', async () => {
     const user = userEvent.setup()
     renderApp(TWO_CHIPS)
@@ -176,6 +219,25 @@ describe('Popover d’édition et de suppression POI', () => {
 })
 
 describe('Unicité des popovers POI et fermeture à l’import', () => {
+  it('en modalité, la chip extérieure a pointer-events:none : le clic extérieur referme sans ouvrir la seconde', async () => {
+    const user = userEvent.setup()
+    renderApp(TWO_CHIPS)
+    await waitFor(() => expect(document.querySelectorAll('[data-type="poi"]')).toHaveLength(2))
+    const chips = document.querySelectorAll<HTMLElement>('[data-type="poi"]')
+    await user.click(chips[0])
+    const dialog = await screen.findByRole('dialog')
+    await user.clear(within(dialog).getByLabelText('Libellé'))
+    await user.type(within(dialog).getByLabelText('Libellé'), 'Brouillon')
+
+    // En navigateur, pointer-events:none fait tomber le clic sur l'arrière-plan.
+    expect(chips[1]).toHaveStyle({ pointerEvents: 'none' })
+    fireEvent.pointerDown(document.body)
+    fireEvent.click(document.body)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(chips[0]).toHaveTextContent('Paris')
+    expect(chips[1]).toHaveTextContent('Paris')
+  })
+
   it('garde un seul popover ouvert entre deux chips et le bouton de création, et ferme à l’import', async () => {
     const user = userEvent.setup()
     renderApp(TWO_CHIPS)

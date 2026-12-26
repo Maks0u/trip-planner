@@ -2,7 +2,8 @@ import { InputRule, Node, PasteRule } from '@tiptap/core'
 import { ReactNodeViewRenderer } from '@tiptap/react'
 import type { NodeType } from '@tiptap/pm/model'
 import { NodeSelection } from '@tiptap/pm/state'
-import { formatPoiLabel, PoiChip } from './poi-chip'
+import { PoiChip } from './poi-chip'
+import { formatPoiLabel } from './poi-label'
 import { POI_EDIT_REQUEST_EVENT } from './poi-edit-event'
 
 
@@ -15,7 +16,7 @@ export interface PoiAttrs {
   lng: string
 }
 
-export function formatPoiText(label: string, _lat?: string, _lng?: string): string {
+export function formatPoiText(label: string): string {
   return formatPoiLabel(label)
 }
 

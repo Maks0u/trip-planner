@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import type { Editor } from '@tiptap/core'
 import { Button } from '@/components/tiptap-ui-primitive/button'
 import {
@@ -19,8 +19,11 @@ export function PoiCreatePopover({
   geocodingService?: GeocodingService
 }) {
   const { openKey, setOpenKey, closePopover, geocodingService: contextService } = usePoiPopover()
-  const [fallbackService] = useState(() => createGeocodingService())
-  const geocodingService = injectedService ?? contextService ?? fallbackService
+  const fallbackRef = useRef<GeocodingService | null>(null)
+  if (!injectedService && !contextService && !fallbackRef.current) {
+    fallbackRef.current = createGeocodingService()
+  }
+  const geocodingService = injectedService ?? contextService ?? fallbackRef.current!
   const isOpen = openKey === 'create'
   const positionRef = useRef<number | null>(null)
   const wasOpenRef = useRef(false)

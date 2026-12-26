@@ -1,6 +1,6 @@
 # Spec : Refonte de l’interface et de l’éditeur avec l’écosystème TipTap
 
-Status: ready-for-agent
+Status: completed
 
 ## Problem Statement
 

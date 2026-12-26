@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { GeocodingService } from './geocoding'
+import { POI_EDIT_REQUEST_EVENT } from './poi-edit-event'
 
 export type PoiPopoverKey = 'create' | `edit:${number}`
 
@@ -34,6 +35,15 @@ export function PoiPopoverProvider({
   useEffect(() => {
     setOpenKey(null)
   }, [documentGeneration])
+
+  useEffect(() => {
+    const handleEditRequest = (event: Event) => {
+      const pos = (event as CustomEvent<{ pos?: unknown }>).detail?.pos
+      if (typeof pos === 'number') setOpenKey(`edit:${pos}`)
+    }
+    window.addEventListener(POI_EDIT_REQUEST_EVENT, handleEditRequest)
+    return () => window.removeEventListener(POI_EDIT_REQUEST_EVENT, handleEditRequest)
+  }, [])
 
   const value = useMemo<PoiPopoverContextValue>(
     () => ({

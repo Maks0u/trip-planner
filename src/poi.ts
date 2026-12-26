@@ -1,7 +1,10 @@
 import { InputRule, Node, PasteRule } from '@tiptap/core'
 import { ReactNodeViewRenderer } from '@tiptap/react'
 import type { NodeType } from '@tiptap/pm/model'
+import { NodeSelection } from '@tiptap/pm/state'
 import { formatPoiLabel, PoiChip } from './poi-chip'
+import { POI_EDIT_REQUEST_EVENT } from './poi-edit-event'
+
 
 const POI_INPUT_REGEX = /\[([^\]]*)\]\(geo:([^,)]*),([^)]*)\)$/
 const POI_PASTE_REGEX = /\[([^\]]*)\]\(geo:([^,)]*),([^)]*)\)/g
@@ -27,6 +30,7 @@ function createGeoSyntaxHandler(nodeType: NodeType): InputRule['handler'] {
 
 export const PoiNode = Node.create({
   name: 'poi',
+  priority: 1000,
   group: 'inline',
   inline: true,
   atom: true,
@@ -76,6 +80,24 @@ export const PoiNode = Node.create({
 
   addNodeView() {
     return ReactNodeViewRenderer(PoiChip)
+  },
+
+  addKeyboardShortcuts() {
+    return {
+      Enter: ({ editor }) => {
+        const { selection } = editor.state
+        if (selection instanceof NodeSelection && selection.node.type === this.type) {
+          editor.view.dom.dispatchEvent(
+            new CustomEvent(POI_EDIT_REQUEST_EVENT, {
+              detail: { pos: selection.from },
+              bubbles: true,
+            }),
+          )
+          return true
+        }
+        return false
+      },
+    }
   },
 
   addInputRules() {

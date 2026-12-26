@@ -38,6 +38,8 @@ test('chips POI : libellé seul, repli POI, title, sélection nœud, saisie et c
   const firstChip = chip.first()
   const beforeBorder = await firstChip.evaluate((el) => getComputedStyle(el).borderColor)
   await firstChip.click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   const nodeSelected = editor.locator('.ProseMirror-selectednode')
   if ((await nodeSelected.count()) === 0) {
     await page.keyboard.press('ArrowLeft')

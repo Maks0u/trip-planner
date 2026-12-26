@@ -77,3 +77,10 @@
   gap: 8px;
   margin-top: 8px;
 }
+
+.poi-popover-form button.poi-delete-button {
+  margin-left: auto;
+  color: #b91c1c;
+  border-color: #fecaca;
+  background: #fef2f2;
+}

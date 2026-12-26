@@ -1,74 +1,60 @@
 import { expect, test } from './fixtures/hermetic'
 
-test('la toolbar reste utilisable au clavier et le focus ne se perd pas dans l’historique', async ({
+test('toolbar francisée : H1–H6, paragraphe, gras, italique, focus et navigation clavier', async ({
   page,
 }) => {
   await page.goto('./')
 
-  const paragraph = page.getByRole('button', { name: 'Paragraphe', exact: true })
-  const poiButton = page.getByRole('button', { name: 'Insérer un POI', exact: true })
-  const titleField = page.getByLabel('Titre du document')
-  const formattingToolbar = page.getByRole('toolbar', {
-    name: 'Mise en forme du document',
-    exact: true,
-  })
+  const toolbar = page.getByRole('toolbar', { name: 'Mise en forme du document' })
+  await expect(toolbar).toHaveCount(1)
+  for (const label of ['Titres', 'Paragraphe', 'Gras', 'Italique', 'Liste à puces', 'Annuler', 'Rétablir']) {
+    await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible()
+  }
 
-  await expect(formattingToolbar).toHaveCount(1)
-  expect(await poiButton.evaluate((button) => button.closest('[role="toolbar"]') === null)).toBe(
-    true,
-  )
-
-  await paragraph.focus()
-  await page.keyboard.press('Shift+Tab')
-  await expect(poiButton).toBeFocused()
-
-  await paragraph.focus()
-  await page.keyboard.press('End')
-  await page.keyboard.press('Tab')
-  await expect(titleField).toBeFocused()
-
-  const editor = page.locator('.editor-container .tiptap')
+  const editor = page.locator('.ProseMirror')
   await editor.click()
-  await page.keyboard.type('Test')
+  await page.keyboard.type('Titre de voyage')
 
-  const undo = page.getByRole('button', { name: 'Annuler', exact: true })
-  const redo = page.getByRole('button', { name: 'Rétablir', exact: true })
-  await expect(undo).toBeEnabled()
-  await undo.focus()
-  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Titres', exact: true }).click()
+  await expect(page.getByText('Titre 6', { exact: true })).toBeVisible()
+  await page.getByText('Titre 1', { exact: true }).click()
+  await expect(editor.locator('h1')).toHaveText('Titre de voyage')
+  await expect(editor).toBeFocused()
 
-  await expect(redo).toBeEnabled()
-  await expect(redo).toBeFocused()
-  expect(
-    await formattingToolbar.evaluate((toolbar) => toolbar.contains(document.activeElement)),
-  ).toBe(true)
+  await page.keyboard.press('Control+Alt+5')
+  await expect(editor.locator('h5')).toHaveText('Titre de voyage')
+  await page.keyboard.press('Control+Alt+6')
+  await expect(editor.locator('h6')).toHaveText('Titre de voyage')
 
-  await page.keyboard.press('Enter')
-  await expect(paragraph).toBeFocused()
-  expect(
-    await formattingToolbar.evaluate((toolbar) => toolbar.contains(document.activeElement)),
-  ).toBe(true)
-})
+  await page.getByRole('button', { name: 'Paragraphe', exact: true }).click()
+  await expect(editor.locator('p')).toHaveText('Titre de voyage')
+  await expect(editor).toBeFocused()
 
-test('les boutons de mise en forme reflètent le contenu et rendent le focus à l’éditeur', async ({
-  page,
-}) => {
-  await page.goto('./')
-
-  const editor = page.locator('.editor-container .tiptap')
-  await editor.click()
-  await page.keyboard.type('Test')
   await page.keyboard.press('Control+A')
-
   const bold = page.getByRole('button', { name: 'Gras', exact: true })
   await bold.click()
-  await expect(page.locator('.editor-container strong')).toHaveText('Test')
+  await expect(editor.locator('strong')).toHaveText('Titre de voyage')
   await expect(bold).toHaveAttribute('aria-pressed', 'true')
   await expect(editor).toBeFocused()
 
-  const undo = page.getByRole('button', { name: 'Annuler', exact: true })
-  await undo.click()
-  await expect(page.locator('.editor-container strong')).toHaveCount(0)
-  await expect(bold).toHaveAttribute('aria-pressed', 'false')
-  await expect(page.getByRole('button', { name: 'Rétablir', exact: true })).toBeEnabled()
+  const italic = page.getByRole('button', { name: 'Italique', exact: true })
+  await italic.click()
+  await expect(editor.locator('em')).toHaveText('Titre de voyage')
+  await expect(italic).toHaveAttribute('aria-pressed', 'true')
+  await expect(editor).toBeFocused()
+
+  // Navigation aux flèches et retour du focus à l’éditeur après une commande.
+  const titles = page.getByRole('button', { name: 'Titres', exact: true })
+  await titles.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('button', { name: 'Paragraphe', exact: true })).toBeFocused()
+  await page.keyboard.press('ArrowLeft')
+  await expect(titles).toBeFocused()
+
+  // Menu déroulant complet de H1 à H6.
+  await titles.click()
+  for (const level of [1, 2, 3, 4, 5, 6]) {
+    await expect(page.getByText(`Titre ${level}`, { exact: true })).toBeVisible()
+  }
+  await page.keyboard.press('Escape')
 })

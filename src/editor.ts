@@ -1,4 +1,4 @@
-import { Editor, type Content } from '@tiptap/core'
+import { Editor, type AnyExtension, type Content } from '@tiptap/core'
 import Bold from '@tiptap/extension-bold'
 import Document from '@tiptap/extension-document'
 import Heading from '@tiptap/extension-heading'
@@ -9,25 +9,45 @@ import Text from '@tiptap/extension-text'
 import { UndoRedo } from '@tiptap/extensions'
 import { PoiNode } from './poi'
 
-const FlatListItem = ListItem.extend({
+export const FlatListItem = ListItem.extend({
   content: 'paragraph',
+
+  addCommands() {
+    return {
+      ...this.parent?.(),
+      // La commande native calcule une transformation avant de valider la forme
+      // du nœud : la neutraliser évite toute tentative de sous-liste ou erreur de schéma.
+      sinkListItem: () => () => false,
+    }
+  },
+
+  addKeyboardShortcuts() {
+    return {
+      ...this.parent?.(),
+      Tab: () => false,
+    }
+  },
 })
+
+export function createEditorExtensions(): AnyExtension[] {
+  return [
+    Document,
+    Paragraph,
+    Text,
+    Heading.configure({ levels: [1, 2, 3, 4, 5, 6] }),
+    Bold,
+    Italic,
+    BulletList,
+    FlatListItem,
+    UndoRedo,
+    PoiNode,
+  ]
+}
 
 export function createEditor(element: HTMLElement, content: Content = ''): Editor {
   return new Editor({
     element,
-    extensions: [
-      Document,
-      Paragraph,
-      Text,
-      Heading.configure({ levels: [2, 3] }),
-      Bold,
-      Italic,
-      BulletList,
-      FlatListItem,
-      UndoRedo,
-      PoiNode,
-    ],
+    extensions: createEditorExtensions(),
     content,
   })
 }

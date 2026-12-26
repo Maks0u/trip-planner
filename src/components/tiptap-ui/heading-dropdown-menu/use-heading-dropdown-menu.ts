@@ -124,7 +124,7 @@ export function useHeadingDropdownMenu(config?: UseHeadingDropdownMenuConfig) {
     isActive,
     canToggle: canToggleState,
     levels,
-    label: "Heading",
+    label: "Titres",
     Icon: activeLevel ? headingIcons[activeLevel] : HeadingIcon,
   }
 }

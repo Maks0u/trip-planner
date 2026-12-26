@@ -87,9 +87,9 @@ export const HeadingDropdownMenu = forwardRef<
             tabIndex={-1}
             disabled={!canToggle}
             data-disabled={!canToggle}
-            aria-label="Format text as heading"
+            aria-label="Titres"
             aria-pressed={isActive}
-            tooltip="Heading"
+            tooltip="Titres"
             {...buttonProps}
             ref={ref}
           >
@@ -111,7 +111,8 @@ export const HeadingDropdownMenu = forwardRef<
                 <HeadingButton
                   editor={editor}
                   level={level}
-                  text={`Heading ${level}`}
+                  text={`Titre ${level}`}
+                  aria-label={`Titre ${level}`}
                   showTooltip={false}
                 />
               </DropdownMenuItem>

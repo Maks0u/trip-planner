@@ -127,8 +127,18 @@ export function shouldShowButton(props: {
 /**
  * Gets the formatted mark name
  */
+const MARK_LABELS: Record<Mark, string> = {
+  bold: "Gras",
+  italic: "Italique",
+  underline: "Souligné",
+  strike: "Barré",
+  code: "Code",
+  superscript: "Exposant",
+  subscript: "Indice",
+}
+
 export function getFormattedMarkName(type: Mark): string {
-  return type.charAt(0).toUpperCase() + type.slice(1)
+  return MARK_LABELS[type]
 }
 
 /**

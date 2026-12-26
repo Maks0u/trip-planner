@@ -2,7 +2,17 @@
   width: 360px;
   max-width: calc(100vw - 24px);
   padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   color: #1f2933;
+  background: #ffffff;
+  border: 1px solid #d9e2ec;
+  border-radius: 8px;
+  box-shadow: 0 8px 30px rgb(15 23 42 / 18%);
+}
+
+.poi-popover-content > .poi-popover-form {
+  max-height: none;
 }
 
 .poi-popover-form {

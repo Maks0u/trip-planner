@@ -62,7 +62,7 @@ export function PoiCreatePopover({
         onOpenAutoFocus={(event) => {
           event.preventDefault()
           const content = event.currentTarget as HTMLElement | null
-          content?.querySelector<HTMLInputElement>('input[name="label"]')?.focus()
+          content?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault()

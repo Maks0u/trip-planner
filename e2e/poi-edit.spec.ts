@@ -34,7 +34,7 @@ test('édition au clic : préremplissage, recherche, mise à jour chip/title/car
   const chip = editor.locator('[data-type="poi"]')
   await chip.click()
   await expect(page.getByRole('dialog')).toBeVisible()
-  await expect(page.getByLabel('Libellé')).toBeFocused()
+  await expect(page.getByLabel('Rechercher un lieu')).toBeFocused()
   await expect(page.getByLabel('Libellé')).toHaveValue('Paris')
   await expect(page.getByLabel('Latitude')).toHaveValue('48.8566')
   await expect(page.getByRole('button', { name: 'Supprimer le POI' })).toBeVisible()

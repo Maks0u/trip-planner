@@ -1,0 +1,79 @@
+.poi-popover-content {
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  padding: 16px;
+  color: #1f2933;
+}
+
+.poi-popover-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.poi-popover-form label {
+  font-weight: 600;
+}
+
+.poi-popover-form input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid #cbd2d9;
+  border-radius: 4px;
+  font: inherit;
+}
+
+.poi-search-controls {
+  display: flex;
+  gap: 6px;
+}
+
+.poi-popover-form button {
+  cursor: pointer;
+  padding: 6px 10px;
+  border: 1px solid #cbd2d9;
+  border-radius: 4px;
+  background: #f5f7fa;
+}
+
+.poi-popover-form button[type="submit"] {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: white;
+}
+
+.poi-search-results {
+  max-height: 160px;
+  overflow-y: auto;
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.poi-search-results button {
+  width: 100%;
+  text-align: left;
+  background: white;
+}
+
+.poi-search-status:empty {
+  display: none;
+}
+
+.poi-search-attribution {
+  margin: 4px 0 8px;
+  font-size: 12px;
+}
+
+.poi-form-error {
+  margin: 4px 0;
+  color: #b91c1c;
+}
+
+.poi-form-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}

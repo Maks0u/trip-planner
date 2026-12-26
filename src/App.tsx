@@ -18,7 +18,7 @@ import {
   type DocumentStorage,
 } from './document-storage'
 import { clearEditorHistory, createEditorExtensions } from './editor'
-import type { GeocodingServiceOptions } from './geocoding'
+import { createGeocodingService, type GeocodingServiceOptions } from './geocoding'
 import type { MapViewFactory } from './map-view'
 
 export interface AppProps {
@@ -30,8 +30,7 @@ export interface AppProps {
 }
 
 export function App(props: AppProps) {
-  // geocoding sera consommé par le ticket 06.
-  void props.geocoding
+  const [geocodingService] = useState(() => createGeocodingService(props.geocoding))
 
   const [fallbackStorage] = useState<DocumentStorage | null>(() =>
     props.storage === undefined ? getDefaultDocumentStorage() : null,
@@ -191,7 +190,11 @@ export function App(props: AppProps) {
 
         <div className="workspace">
           <section className="editor-pane" aria-label="Éditeur du voyage">
-            <SimpleEditor editor={editor} documentGeneration={documentGeneration} />
+            <SimpleEditor
+              editor={editor}
+              documentGeneration={documentGeneration}
+              geocodingService={geocodingService}
+            />
           </section>
 
           <MapPane

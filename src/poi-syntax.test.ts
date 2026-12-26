@@ -1,6 +1,9 @@
-import type { Editor, JSONContent } from '@tiptap/core'
+import { generateHTML, type Editor, type JSONContent } from '@tiptap/core'
+import { NodeSelection } from '@tiptap/pm/state'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createEditor } from './editor'
+import { parseDocumentFile, serializeDocumentFile } from './document-file'
+import { createEditor, createEditorExtensions } from './editor'
+import { derivePoiFeatureCollection } from './map-data'
 
 function typeText(editor: Editor, text: string) {
   for (const char of text) {
@@ -93,5 +96,98 @@ describe('Saisie directe de POI en texte', () => {
     typeText(current, '[Paris](geo:48.8) [Paris](48.8,2.3) [Paris](geo:48.8,2.3')
     expect(getPoiNodes(current.getJSON())).toHaveLength(0)
     expect(current.getText()).toBe('[Paris](geo:48.8) [Paris](48.8,2.3) [Paris](geo:48.8,2.3')
+  })
+
+  it('conserve une syntaxe incomplète collée en texte ordinaire', () => {
+    const current = setup()
+    pasteText(current, 'Étape [Lyon](geo:45.76) puis [Marseille](geo:43.29,)')
+    expect(getPoiNodes(current.getJSON()).map((node) => node.attrs)).toEqual([
+      { label: 'Marseille', lat: '43.29', lng: '' },
+    ])
+    expect(current.getText()).toBe('Étape [Lyon](geo:45.76) puis ')
+  })
+})
+
+describe('Nœud POI : schéma, HTML, chip et indépendance', () => {
+  let editor: Editor | undefined
+
+  afterEach(() => {
+    editor?.destroy()
+    editor = undefined
+    document.body.innerHTML = ''
+  })
+
+  function setup(content?: JSONContent) {
+    const root = document.createElement('div')
+    document.body.appendChild(root)
+    editor = createEditor(root, content ?? '')
+    return editor
+  }
+
+  const docWith = (label: string, lat = '48.85', lng = '2.35'): JSONContent => ({
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [{ type: 'text', text: 'Voir ' }, { type: 'poi', attrs: { label, lat, lng } }, { type: 'text', text: ' !' }],
+      },
+    ],
+  })
+
+  it('expose la configuration et les attributs textuels attendus', () => {
+    const current = setup()
+    const type = current.schema.nodes.poi
+    expect(type.isInline).toBe(true)
+    expect(type.isAtom).toBe(true)
+    expect(type.spec.group).toBe('inline')
+    expect(type.spec.selectable).toBe(true)
+    const attrs = type.create().attrs
+    expect(attrs).toEqual({ label: '', lat: '', lng: '' })
+    expect(type.spec.attrs).toBeDefined()
+  })
+
+  it('produit un HTML compact cohérent (libellé ou POI, title avec coordonnées) et fait un round-trip', () => {
+    const current = setup(docWith('Paris'))
+    const html = current.getHTML()
+    expect(html).toContain('data-type="poi"')
+    expect(html).toContain('data-label="Paris"')
+    expect(html).toContain('data-lat="48.85"')
+    expect(html).toContain('data-lng="2.35"')
+    expect(html).toContain('contenteditable="false"')
+    expect(html).toContain('title="48.85, 2.35"')
+    expect(html).toMatch(/>Paris<\/span>/)
+    expect(html).not.toContain('Paris (48.85')
+
+    current.commands.setContent(generateHTML(docWith(''), createEditorExtensions()))
+    expect(getPoiNodes(current.getJSON())[0]?.attrs).toEqual({ label: '', lat: '48.85', lng: '2.35' })
+    expect(current.getHTML()).toMatch(/>POI<\/span>/)
+  })
+
+  it('rend les deux occurrences indépendantes et valides pour le JSON v1 et l’extraction carte', () => {
+    const poi = { type: 'poi', attrs: { label: 'Lyon', lat: '45.764', lng: '4.8357' } }
+    const current = setup({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A ' }, poi, { type: 'text', text: ' B ' }, poi] }],
+    })
+    // Position du premier POI (après "A ").
+    current.view.dispatch(
+      current.state.tr.setNodeMarkup(3, undefined, { label: 'Lyon modifié', lat: '45.76', lng: '4.83' }),
+    )
+    const pois = getPoiNodes(current.getJSON())
+    expect(pois.map((n) => n.attrs?.label)).toEqual(['Lyon modifié', 'Lyon'])
+    expect(current.getText()).toBe('A  B ')
+    expect(parseDocumentFile(serializeDocumentFile({ title: '', version: 1, doc: current.getJSON() })).ok).toBe(true)
+    expect(derivePoiFeatureCollection(current.getJSON()).features).toHaveLength(2)
+  })
+
+  it('permet la sélection de nœud ProseMirror via les commandes publiques', () => {
+    const current = setup(docWith('Paris'))
+    let pos = -1
+    current.state.doc.descendants((node, nodePos) => {
+      if (pos === -1 && node.type.name === 'poi') pos = nodePos
+    })
+    expect(current.commands.setNodeSelection(pos)).toBe(true)
+    expect(current.state.selection).toBeInstanceOf(NodeSelection)
+    expect(current.state.selection.from).toBe(pos)
   })
 })

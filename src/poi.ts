@@ -1,5 +1,7 @@
 import { InputRule, Node, PasteRule } from '@tiptap/core'
+import { ReactNodeViewRenderer } from '@tiptap/react'
 import type { NodeType } from '@tiptap/pm/model'
+import { formatPoiLabel, PoiChip } from './poi-chip'
 
 const POI_INPUT_REGEX = /\[([^\]]*)\]\(geo:([^,)]*),([^)]*)\)$/
 const POI_PASTE_REGEX = /\[([^\]]*)\]\(geo:([^,)]*),([^)]*)\)/g
@@ -10,18 +12,8 @@ export interface PoiAttrs {
   lng: string
 }
 
-export function formatPoiText(label: string, lat: string, lng: string): string {
-  const hasCoords = lat !== '' || lng !== ''
-  if (label !== '' && hasCoords) {
-    return `${label} (${lat}, ${lng})`
-  }
-  if (label !== '') {
-    return label
-  }
-  if (hasCoords) {
-    return `(${lat}, ${lng})`
-  }
-  return 'POI'
+export function formatPoiText(label: string, _lat?: string, _lng?: string): string {
+  return formatPoiLabel(label)
 }
 
 function createGeoSyntaxHandler(nodeType: NodeType): InputRule['handler'] {
@@ -76,9 +68,14 @@ export const PoiNode = Node.create({
         'data-type': 'poi',
         class: 'poi-chip',
         contenteditable: 'false',
+        title: `${lat}, ${lng}`,
       },
-      formatPoiText(label, lat, lng),
+      formatPoiLabel(label),
     ]
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(PoiChip)
   },
 
   addInputRules() {

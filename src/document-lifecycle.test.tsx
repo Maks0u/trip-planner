@@ -62,7 +62,7 @@ describe('Cycle de vie du document (React)', () => {
     vi.unstubAllGlobals()
   })
 
-  it('affiche la barre complète et restaure titre et contenu sauvegardés au montage', () => {
+  it('affiche la barre complète et restaure titre et contenu sauvegardés au montage', async () => {
     const storage = createMemoryStorage({
       [DOCUMENT_STORAGE_KEY]: serializeDocumentFile(savedFile()),
     })
@@ -77,7 +77,7 @@ describe('Cycle de vie du document (React)', () => {
     expect(screen.getByLabelText('Fichier JSON à importer')).toBeInTheDocument()
 
     expect(screen.getByRole('heading', { level: 2, name: 'Étape Bretagne' })).toBeInTheDocument()
-    expect(document.querySelector('[data-type="poi"]')).not.toBeNull()
+    await waitFor(() => expect(document.querySelector('[data-type="poi"]')).not.toBeNull())
   })
 
   it('sauvegarde automatiquement le titre et l’éditeur sous la clé existante', async () => {

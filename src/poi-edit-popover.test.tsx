@@ -55,7 +55,11 @@ function renderApp(doc?: JSONContent, mapFactory: MapViewFactory = noopMapFactor
 async function openFirstChip(user: ReturnType<typeof userEvent.setup>) {
   await waitFor(() => expect(document.querySelectorAll('[data-type="poi"]').length).toBeGreaterThan(0))
   await user.click(document.querySelectorAll('[data-type="poi"]')[0])
-  return screen.findByRole('dialog')
+  const dialog = await screen.findByRole('dialog')
+  await waitFor(() =>
+    expect(within(dialog).getByLabelText('Rechercher un lieu')).toHaveFocus(),
+  )
+  return dialog
 }
 
 describe('Popover d’édition et de suppression POI', () => {

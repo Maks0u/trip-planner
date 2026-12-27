@@ -111,7 +111,6 @@ export function PoiPopoverForm({
           <input
             id={`${id}-search`}
             type="search"
-            autoFocus
             value={query}
             placeholder="Ex. Gare de Lyon"
             onChange={(event) => setQuery(event.target.value)}

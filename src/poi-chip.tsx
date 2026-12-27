@@ -8,6 +8,7 @@ import {
 import { createGeocodingService } from './geocoding'
 import { formatPoiLabel } from './poi-label'
 import { PoiPopoverForm } from './poi-popover-form'
+import { handlePoiPopoverOpenAutoFocus } from './poi-popover-focus'
 import { usePoiPopover } from './poi-popover-context'
 import { deletePoiAtPosition, updatePoiAtPosition } from './poi-transactions'
 
@@ -58,11 +59,7 @@ export function PoiChip({ node, editor, getPos }: NodeViewProps) {
       </PopoverTrigger>
       <PopoverContent
         className="poi-popover-content"
-        onOpenAutoFocus={(event) => {
-          event.preventDefault()
-          const content = event.currentTarget as HTMLElement | null
-          content?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
-        }}
+        onOpenAutoFocus={handlePoiPopoverOpenAutoFocus}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
           if (!editor.isDestroyed) editor.view.focus()

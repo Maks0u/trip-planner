@@ -23,6 +23,7 @@ function renderApp(geocoding?: GeocodingServiceOptions) {
 async function openCreatePopover(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Insérer un POI' }))
   await screen.findByLabelText('Libellé')
+  await waitFor(() => expect(screen.getByLabelText('Rechercher un lieu')).toHaveFocus())
 }
 
 describe('Popover de création POI', () => {
@@ -113,6 +114,7 @@ describe('Popover de création POI', () => {
     expect(screen.queryByLabelText('Libellé')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Gare de Lyon, Paris' }))
+    expect(screen.getByLabelText('Libellé')).toHaveFocus()
     expect(screen.getByLabelText('Libellé')).toHaveValue('Gare de Lyon, Paris')
     expect(screen.getByLabelText('Latitude')).toHaveValue('48.844')
     expect(screen.getByLabelText('Longitude')).toHaveValue('2.374')

@@ -8,6 +8,7 @@ import {
 } from '@/components/tiptap-ui-primitive/popover'
 import { createGeocodingService, type GeocodingService } from './geocoding'
 import { PoiPopoverForm } from './poi-popover-form'
+import { handlePoiPopoverOpenAutoFocus } from './poi-popover-focus'
 import { usePoiPopover } from './poi-popover-context'
 import { insertPoiAtPosition } from './poi-transactions'
 
@@ -59,11 +60,7 @@ export function PoiCreatePopover({
       </PopoverTrigger>
       <PopoverContent
         className="poi-popover-content"
-        onOpenAutoFocus={(event) => {
-          event.preventDefault()
-          const content = event.currentTarget as HTMLElement | null
-          content?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
-        }}
+        onOpenAutoFocus={handlePoiPopoverOpenAutoFocus}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
           if (editor && !editor.isDestroyed) editor.commands.focus()

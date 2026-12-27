@@ -15,6 +15,63 @@ async function mockNominatim(page: import('@playwright/test').Page) {
   })
 }
 
+async function expectOpaquePopover(dialog: import('@playwright/test').Locator) {
+  // L’animation d’ouverture passe temporairement par opacity: 0.
+  await expect(dialog).toHaveCSS('opacity', '1')
+  const backgroundColor = await dialog.evaluate(
+    (element) => getComputedStyle(element).backgroundColor,
+  )
+  const alphaMatch =
+    backgroundColor.match(/^rgba\(.*,\s*([\d.]+)(%)?\)$/) ??
+    backgroundColor.match(/\/\s*([\d.]+)(%)?\s*\)$/)
+  const alpha =
+    backgroundColor === 'transparent'
+      ? 0
+      : alphaMatch
+        ? Number(alphaMatch[1]) / (alphaMatch[2] ? 100 : 1)
+        : 1
+
+  expect(backgroundColor).not.toBe('transparent')
+  expect(backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
+  expect(alpha).toBe(1)
+}
+
+async function expectResultInPopover(result: import('@playwright/test').Locator) {
+  await expect(result).toBeVisible()
+  await result.scrollIntoViewIfNeeded()
+  const geometry = await result.evaluate((element) => {
+    const dialog = element.closest<HTMLElement>('[role="dialog"]')
+    if (!dialog) throw new Error('Le résultat n’est pas dans un popover')
+    const resultRect = element.getBoundingClientRect()
+    const dialogRect = dialog.getBoundingClientRect()
+    return {
+      result: {
+        top: resultRect.top,
+        right: resultRect.right,
+        bottom: resultRect.bottom,
+        left: resultRect.left,
+      },
+      dialog: {
+        top: dialogRect.top,
+        right: dialogRect.right,
+        bottom: dialogRect.bottom,
+        left: dialogRect.left,
+      },
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+    }
+  })
+  const tolerance = 1
+
+  expect(geometry.result.top).toBeGreaterThanOrEqual(geometry.dialog.top - tolerance)
+  expect(geometry.result.bottom).toBeLessThanOrEqual(geometry.dialog.bottom + tolerance)
+  expect(geometry.result.left).toBeGreaterThanOrEqual(geometry.dialog.left - tolerance)
+  expect(geometry.result.right).toBeLessThanOrEqual(geometry.dialog.right + tolerance)
+  expect(geometry.result.top).toBeGreaterThanOrEqual(-tolerance)
+  expect(geometry.result.bottom).toBeLessThanOrEqual(geometry.viewport.height + tolerance)
+  expect(geometry.result.left).toBeGreaterThanOrEqual(-tolerance)
+  expect(geometry.result.right).toBeLessThanOrEqual(geometry.viewport.width + tolerance)
+}
+
 test('création POI : insertion milieu et fin, curseur après la chip, undo sans perte du texte', async ({ page }) => {
   await page.goto('./')
   const editor = page.locator('.ProseMirror')
@@ -96,22 +153,11 @@ test('le popover de recherche a un fond opaque', async ({ page }) => {
 
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
-  const backgroundColor = await dialog.evaluate(
-    (element) => getComputedStyle(element).backgroundColor,
-  )
-  expect(backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
-  expect(backgroundColor).not.toBe('transparent')
-})
-
-test('le champ de recherche reçoit le focus à l’ouverture', async ({ page }) => {
-  await page.goto('./')
-  await page.getByRole('button', { name: 'Insérer un POI', exact: true }).click()
-
-  await expect(page.getByLabel('Rechercher un lieu')).toBeFocused()
+  await expectOpaquePopover(dialog)
 })
 
 test('trois résultats de recherche restent visibles et sélectionnables dans une fenêtre peu haute', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 600 })
+  await page.setViewportSize({ width: 1280, height: 360 })
   await page.route(NOMINATIM_GLOB, async (route) => {
     await route.fulfill({
       status: 200,
@@ -133,13 +179,24 @@ test('trois résultats de recherche restent visibles et sélectionnables dans un
   const results = page.locator('.poi-search-results')
   await expect(results).toBeVisible()
   await expect(results.getByRole('button')).toHaveCount(3)
-  const resultsHeight = await results.evaluate((element) => element.getBoundingClientRect().height)
-  expect(resultsHeight).toBeGreaterThan(0)
-  for (const name of ['Paris, France', 'Paris, Texas', 'Paris, Ontario']) {
-    await expect(results.getByRole('button', { name, exact: true })).toBeVisible()
-  }
+  const firstResult = results.getByRole('button', { name: 'Paris, France', exact: true })
+  const middleResult = results.getByRole('button', { name: 'Paris, Texas', exact: true })
+  const lastResult = results.getByRole('button', { name: 'Paris, Ontario', exact: true })
 
-  await results.getByRole('button', { name: 'Paris, Texas', exact: true }).click()
+  await expectResultInPopover(firstResult)
+  await firstResult.click()
+  await expect(page.getByLabel('Libellé')).toHaveValue('Paris, France')
+  await expect(page.getByLabel('Latitude')).toHaveValue('48.8566')
+  await expect(page.getByLabel('Longitude')).toHaveValue('2.3522')
+
+  await expectResultInPopover(lastResult)
+  await lastResult.click()
+  await expect(page.getByLabel('Libellé')).toHaveValue('Paris, Ontario')
+  await expect(page.getByLabel('Latitude')).toHaveValue('43.2')
+  await expect(page.getByLabel('Longitude')).toHaveValue('-80.3833')
+
+  await expectResultInPopover(middleResult)
+  await middleResult.click()
   await expect(page.getByLabel('Libellé')).toHaveValue('Paris, Texas')
   await expect(page.getByLabel('Latitude')).toHaveValue('33.6609')
   await expect(page.getByLabel('Longitude')).toHaveValue('-95.5555')

@@ -14,24 +14,23 @@ import "@/components/tiptap-node/heading-node/heading-node.scss"
 import "@/components/tiptap-node/paragraph-node/paragraph-node.scss"
 import "./simple-editor.scss"
 import type { GeocodingService } from "@/geocoding"
-import { PoiCreatePopover } from "@/poi-create-popover"
-import { PoiPopoverProvider } from "@/poi-popover-context"
+import type { DocumentChangeSignal } from "@/open-document"
+import { PoiCreateButton } from "@/poi-create-button"
+import { PoiEditPopover } from "@/poi-edit-popover"
+import { PoiEditSessionProvider } from "@/poi-edit-session"
 
 const HEADING_LEVELS = [1, 2, 3, 4, 5, 6] as const
 
 export interface SimpleEditorProps {
   editor: Editor | null
-  /**
-   * Compteur incrémenté à chaque remplacement de document ; les popovers POI
-   * (tickets 06/07) l'utilisent pour se fermer et se réinitialiser.
-   */
-  documentGeneration?: number
+  /** Signal du module de document ouvert, utilisé pour fermer la session POI au remplacement. */
+  documentChanges?: DocumentChangeSignal
   geocodingService?: GeocodingService
 }
 
 export function SimpleEditor({
   editor,
-  documentGeneration = 0,
+  documentChanges,
   geocodingService,
 }: SimpleEditorProps) {
   const toolbarRef = useRef<HTMLDivElement>(null)
@@ -45,8 +44,9 @@ export function SimpleEditor({
 
   return (
     <div className="simple-editor-wrapper">
-      <PoiPopoverProvider
-        documentGeneration={documentGeneration}
+      <PoiEditSessionProvider
+        editor={editor}
+        documentChanges={documentChanges}
         geocodingService={geocodingService}
       >
         <EditorContext.Provider value={{ editor }}>
@@ -84,7 +84,7 @@ export function SimpleEditor({
               <MarkButton type="italic" />
             </ToolbarGroup>
             <ToolbarGroup>
-              <PoiCreatePopover editor={editor} geocodingService={geocodingService} />
+              <PoiCreateButton />
             </ToolbarGroup>
           </Toolbar>
 
@@ -94,7 +94,8 @@ export function SimpleEditor({
             className="simple-editor-content"
           />
         </EditorContext.Provider>
-      </PoiPopoverProvider>
+        <PoiEditPopover editor={editor} />
+      </PoiEditSessionProvider>
     </div>
   )
 }

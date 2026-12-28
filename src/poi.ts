@@ -4,7 +4,6 @@ import type { NodeType } from '@tiptap/pm/model'
 import { NodeSelection } from '@tiptap/pm/state'
 import { PoiChip } from './poi-chip'
 import { formatPoiLabel } from './poi-label'
-import { POI_EDIT_REQUEST_EVENT } from './poi-edit-event'
 
 
 const POI_INPUT_REGEX = /\[([^\]]*)\]\(geo:([^,)]*),([^)]*)\)$/
@@ -75,6 +74,12 @@ export const PoiNode = Node.create({
     ]
   },
 
+  addStorage() {
+    return {
+      requestEdit: null as ((position: number) => void) | null,
+    }
+  },
+
   addNodeView() {
     return ReactNodeViewRenderer(PoiChip)
   },
@@ -84,12 +89,12 @@ export const PoiNode = Node.create({
       Enter: ({ editor }) => {
         const { selection } = editor.state
         if (selection instanceof NodeSelection && selection.node.type === this.type) {
-          editor.view.dom.dispatchEvent(
-            new CustomEvent(POI_EDIT_REQUEST_EVENT, {
-              detail: { pos: selection.from },
-              bubbles: true,
-            }),
-          )
+          const storage = editor.storage as {
+            poi?: { requestEdit?: ((position: number) => void) | null }
+          }
+          const requestEdit = storage.poi?.requestEdit
+          if (!requestEdit) return false
+          requestEdit(selection.from)
           return true
         }
         return false

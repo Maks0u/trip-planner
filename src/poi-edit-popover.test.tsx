@@ -5,7 +5,6 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { DOCUMENT_STORAGE_KEY } from './document-storage'
-import { POI_EDIT_REQUEST_EVENT } from './poi-edit-event'
 import type { MapViewFactory } from './map-view'
 import { noopMapFactory } from './test/fake-map'
 
@@ -101,7 +100,7 @@ describe('Popover d’édition et de suppression POI', () => {
     expect(editor.state.doc.textContent).toContain('Note Départ ')
   })
 
-  it('ouvre la bonne chip après insertion de texte avant elle (clic et demande par position courante)', async () => {
+  it('ouvre la bonne chip après insertion de texte avant elle (clic et Entrée sur la NodeSelection courante)', async () => {
     const user = userEvent.setup()
     const doc: JSONContent = {
       type: 'doc',
@@ -135,10 +134,9 @@ describe('Popover d’édition et de suppression POI', () => {
     editor.state.doc.descendants((node, pos) => {
       if (node.type.name === 'poi' && node.attrs.label === 'Second') secondPos = pos
     })
-    fireEvent(
-      window,
-      new CustomEvent(POI_EDIT_REQUEST_EVENT, { detail: { pos: secondPos } }),
-    )
+    editor.commands.setNodeSelection(secondPos)
+    editor.view.focus()
+    fireEvent.keyDown(editor.view.dom, { key: 'Enter', code: 'Enter' })
     const reopened = await screen.findByRole('dialog')
     expect(within(reopened).getByLabelText('Libellé')).toHaveValue('Second')
   })

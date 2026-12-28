@@ -45,11 +45,18 @@ describe('Chip POI React (NodeView)', () => {
     expect(chips[0].textContent).toBe('Mont-Saint-Michel')
     expect(chips[0].textContent).not.toContain('48.636')
     expect(chips[0]).toHaveAttribute('title', '48.636, -1.511')
+    expect(chips[0]).toHaveAttribute('role', 'button')
+    expect(chips[0]).toHaveAttribute(
+      'aria-label',
+      'Modifier le POI Mont-Saint-Michel (48.636, -1.511)',
+    )
     expect(chips[0].closest('span.react-renderer')?.tagName).toBe('SPAN')
     expect(chips[0].querySelector('div')).toBeNull()
 
     expect(chips[1].textContent).toBe('POI')
     expect(chips[1]).toHaveAttribute('title', ', ')
+    expect(chips[1]).toHaveAttribute('role', 'button')
+    expect(chips[1]).toHaveAttribute('aria-label', 'Modifier le POI POI (, )')
     expect(chips[1].className).not.toMatch(/error|invalid/)
 
     // Sélection de la première chip via la commande publique TipTap.

@@ -95,7 +95,7 @@ export function App(props: AppProps) {
         <section className="editor-pane" aria-label="Éditeur du voyage">
           <SimpleEditor
             editor={editor}
-            documentGeneration={documentState.documentGeneration}
+            documentChanges={openDocument.changes}
             geocodingService={geocodingService}
           />
         </section>

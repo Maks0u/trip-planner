@@ -1,15 +1,39 @@
-import { render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { createGeocodingService } from './geocoding'
+import { GEOCODING_BASE_URL_STORAGE_KEY, createGeocodingService, type GeocodingCacheStorage } from './geocoding'
 import { PoiPopoverForm } from './poi-popover-form'
 
-function renderForm(fetchImpl?: typeof fetch) {
+function createTrackingStorage() {
+  const data = new Map<string, string>()
+  const setItem = vi.fn((key: string, value: string) => {
+    data.set(key, value)
+  })
+  const storage: GeocodingCacheStorage = {
+    getItem: (key) => data.get(key) ?? null,
+    setItem,
+    removeItem: (key) => {
+      data.delete(key)
+    },
+  }
+  return { data, setItem, storage }
+}
+
+function renderForm(
+  options: {
+    fetchImpl?: typeof fetch
+    storage?: GeocodingCacheStorage | null
+    baseUrl?: string
+    requestTimeoutMs?: number
+  } = {},
+) {
   const onSubmit = vi.fn()
   const geocodingService = createGeocodingService({
-    storage: null,
+    storage: options.storage === undefined ? null : options.storage,
+    baseUrl: options.baseUrl,
     minIntervalMs: 0,
-    fetchImpl,
+    fetchImpl: options.fetchImpl,
+    requestTimeoutMs: options.requestTimeoutMs,
   })
   render(
     <PoiPopoverForm
@@ -18,14 +42,14 @@ function renderForm(fetchImpl?: typeof fetch) {
       onCancel={() => {}}
     />,
   )
-  return { onSubmit }
+  return { onSubmit, geocodingService }
 }
 
 describe('Formulaire POI', () => {
   it('ignore Entrée pendant une composition IME sans preventDefault, recherche ni soumission', async () => {
     const fetchImpl = vi.fn()
     const user = userEvent.setup()
-    const { onSubmit } = renderForm(fetchImpl)
+    const { onSubmit } = renderForm({ fetchImpl })
 
     const searchInput = screen.getByLabelText('Rechercher un lieu')
     await user.type(searchInput, 'にほん')
@@ -62,7 +86,7 @@ describe('Formulaire POI', () => {
     const user = userEvent.setup()
     const getElementByIdSpy = vi.spyOn(document, 'getElementById')
 
-    renderForm(fetchImpl)
+    renderForm({ fetchImpl })
 
     await user.type(screen.getByLabelText('Rechercher un lieu'), 'Lyon{Enter}')
     await user.click(await screen.findByRole('button', { name: 'Gare de Lyon, Paris' }))
@@ -112,5 +136,135 @@ describe('Formulaire POI', () => {
     expect(latInput).toHaveAttribute('aria-describedby', bothAlert.id)
     expect(lngInput).toHaveAttribute('aria-invalid', 'true')
     expect(lngInput).toHaveAttribute('aria-describedby', bothAlert.id)
+  })
+
+  it('Entrée dans le champ URL committe et normalise l’URL, persiste une seule fois, blur et ne soumet ni ne recherche', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+    const storage = createTrackingStorage()
+    const user = userEvent.setup()
+    const { onSubmit, geocodingService } = renderForm({
+      fetchImpl,
+      storage: storage.storage,
+      baseUrl: 'https://nominatim.example/search',
+    })
+
+    await user.click(screen.getByText('Paramètres du service de recherche'))
+    const urlInput = screen.getByLabelText('URL du service de recherche')
+    const form = urlInput.closest('form')!
+    const submitListener = vi.fn((event: Event) => event.preventDefault())
+    form.addEventListener('submit', submitListener)
+
+    await user.clear(urlInput)
+    await user.type(urlInput, 'https://custom.example/nominatim/')
+    expect(storage.data.get(GEOCODING_BASE_URL_STORAGE_KEY)).toBeUndefined()
+    expect(fetchImpl).not.toHaveBeenCalled()
+
+    await user.type(urlInput, '{Enter}')
+
+    expect(submitListener).not.toHaveBeenCalled()
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(fetchImpl).not.toHaveBeenCalled()
+    expect(urlInput).not.toHaveFocus()
+    expect(urlInput).toHaveValue('https://custom.example/nominatim')
+    expect(geocodingService.getBaseUrl()).toBe('https://custom.example/nominatim')
+    expect(storage.data.get(GEOCODING_BASE_URL_STORAGE_KEY)).toBe('https://custom.example/nominatim')
+    expect(
+      storage.setItem.mock.calls.filter(([key]) => key === GEOCODING_BASE_URL_STORAGE_KEY),
+    ).toHaveLength(1)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('ne persiste ni n’utilise une URL partielle ou invalide à la frappe, au blur, à Entrée ou à la recherche', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+    const storage = createTrackingStorage()
+    const user = userEvent.setup()
+    const { geocodingService } = renderForm({
+      fetchImpl,
+      storage: storage.storage,
+      baseUrl: 'https://valid.example/search',
+    })
+
+    await user.click(screen.getByText('Paramètres du service de recherche'))
+    const urlInput = screen.getByLabelText('URL du service de recherche')
+    await user.clear(urlInput)
+    await user.type(urlInput, 'https://')
+    expect(storage.setItem).not.toHaveBeenCalled()
+
+    await user.type(urlInput, '{Enter}')
+    expect(storage.setItem).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent(/URL du service de recherche est invalide/i)
+    expect(geocodingService.getBaseUrl()).toBe('https://valid.example/search')
+
+    await user.type(screen.getByLabelText('Rechercher un lieu'), 'Lyon')
+    await user.click(screen.getByRole('button', { name: 'Rechercher' }))
+    expect(fetchImpl).not.toHaveBeenCalled()
+    expect(storage.setItem).not.toHaveBeenCalled()
+    expect(geocodingService.getBaseUrl()).toBe('https://valid.example/search')
+    expect(screen.getByRole('status')).toHaveTextContent('')
+    expect(screen.getByRole('alert')).toHaveTextContent(/URL du service de recherche est invalide/i)
+  })
+
+  it('persiste l’URL valide au blur et au lancement d’une recherche', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      new Response(JSON.stringify([{ display_name: 'Lyon, France', lat: '45.7578', lon: '4.8320' }]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    const storage = createTrackingStorage()
+    const user = userEvent.setup()
+    const { geocodingService } = renderForm({
+      fetchImpl,
+      storage: storage.storage,
+      requestTimeoutMs: 10_000,
+    })
+
+    await user.click(screen.getByText('Paramètres du service de recherche'))
+    const urlInput = screen.getByLabelText('URL du service de recherche')
+    await user.clear(urlInput)
+    await user.type(urlInput, 'https://blur.example/search/')
+    expect(storage.data.get(GEOCODING_BASE_URL_STORAGE_KEY)).toBeUndefined()
+
+    fireEvent.blur(urlInput)
+    expect(storage.data.get(GEOCODING_BASE_URL_STORAGE_KEY)).toBe('https://blur.example/search')
+    expect(geocodingService.getBaseUrl()).toBe('https://blur.example/search')
+
+    await user.type(screen.getByLabelText('Rechercher un lieu'), 'Lyon')
+    await user.clear(urlInput)
+    await user.type(urlInput, 'https://search.example/nominatim/')
+    expect(storage.data.get(GEOCODING_BASE_URL_STORAGE_KEY)).toBe('https://blur.example/search')
+    expect(fetchImpl).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rechercher' }))
+
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1))
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('https://search.example/nominatim')
+    expect(storage.data.get(GEOCODING_BASE_URL_STORAGE_KEY)).toBe(
+      'https://search.example/nominatim',
+    )
+    expect(geocodingService.getBaseUrl()).toBe('https://search.example/nominatim')
+  })
+
+  it('affiche le message de timeout dédié et retire l’état de recherche en cours', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchImpl = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}))
+      renderForm({ fetchImpl, requestTimeoutMs: 500 })
+
+      const searchInput = screen.getByLabelText('Rechercher un lieu')
+      fireEvent.change(searchInput, { target: { value: 'Lyon' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Rechercher' }))
+      expect(screen.getByRole('status')).toHaveTextContent('Recherche en cours')
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500)
+      })
+
+      expect(screen.getByRole('status')).toHaveTextContent('')
+      expect(screen.getByRole('alert')).toHaveTextContent(/délai/i)
+      expect(screen.getByLabelText('Libellé')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

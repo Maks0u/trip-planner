@@ -156,6 +156,27 @@ describe('Popover de création POI', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('HTTP 500'))
   })
 
+  it('Entrée dans le champ URL committe sans soumettre le formulaire, insérer un POI ni lancer de recherche', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+    const user = userEvent.setup()
+    renderApp({ fetchImpl })
+
+    await openCreatePopover(user)
+    await user.type(screen.getByLabelText('Libellé'), 'Paris')
+    await user.type(screen.getByLabelText('Latitude'), '48.85')
+    await user.type(screen.getByLabelText('Longitude'), '2.35')
+    await user.click(screen.getByText('Paramètres du service de recherche'))
+    const urlInput = screen.getByLabelText('URL du service de recherche')
+    await user.clear(urlInput)
+    await user.type(urlInput, 'https://custom.example/search{Enter}')
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByLabelText('Libellé')).toHaveValue('Paris')
+    expect(document.querySelector('[data-type="poi"]')).toBeNull()
+    expect(fetchImpl).not.toHaveBeenCalled()
+    expect(urlInput).not.toHaveFocus()
+  })
+
   it('abandonne par Annuler, Échap et clic extérieur sans modifier le document et rend le focus', async () => {
     const user = userEvent.setup()
     renderApp()

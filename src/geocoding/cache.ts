@@ -1,5 +1,5 @@
 import { isJsonObject } from '../json'
-import { GEOCODING_CACHE_STORAGE_KEY } from './constants'
+import { DEFAULT_MAX_CACHE_ENTRIES, GEOCODING_CACHE_STORAGE_KEY } from './constants'
 import type {
   GeocodingCacheEntry,
   GeocodingCacheStorage,
@@ -10,6 +10,7 @@ export interface GeocodingCacheOptions {
   storage: GeocodingCacheStorage | null
   now: () => number
   ttlMs: number
+  maxEntries?: number
 }
 
 export interface GeocodingCache {
@@ -61,59 +62,87 @@ function safeRemoveCacheKey(storage: GeocodingCacheStorage): void {
   }
 }
 
-function loadCache(storage: GeocodingCacheStorage | null): Map<string, GeocodingCacheEntry> {
-  const cache = new Map<string, GeocodingCacheEntry>()
+function loadCache(
+  storage: GeocodingCacheStorage | null,
+  currentTime: number,
+  ttlMs: number,
+): { entries: Map<string, GeocodingCacheEntry>; dirty: boolean } {
+  const entries = new Map<string, GeocodingCacheEntry>()
   if (storage === null) {
-    return cache
+    return { entries, dirty: false }
   }
   let raw: string | null
   try {
     raw = storage.getItem(GEOCODING_CACHE_STORAGE_KEY)
   } catch {
-    return cache
+    return { entries, dirty: false }
   }
   if (!raw) {
-    return cache
+    return { entries, dirty: false }
   }
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)
   } catch {
     safeRemoveCacheKey(storage)
-    return cache
+    return { entries, dirty: false }
   }
   if (!isJsonObject(parsed)) {
     safeRemoveCacheKey(storage)
-    return cache
+    return { entries, dirty: false }
   }
+  let dirty = false
   for (const [key, value] of Object.entries(parsed)) {
     const entry = parseCacheEntry(value)
-    if (entry !== null) {
-      cache.set(key, entry)
+    if (entry === null) {
+      dirty = true
+      continue
     }
+    if (currentTime - entry.cachedAt >= ttlMs) {
+      dirty = true
+      continue
+    }
+    entries.set(key, entry)
   }
-  return cache
+  return { entries, dirty }
 }
 
 export function createGeocodingCache(options: GeocodingCacheOptions): GeocodingCache {
-  const entries = loadCache(options.storage)
+  const maxEntries = Math.max(1, options.maxEntries ?? DEFAULT_MAX_CACHE_ENTRIES)
+  const loaded = loadCache(options.storage, options.now(), options.ttlMs)
+  const entries = loaded.entries
 
   function isExpired(entry: GeocodingCacheEntry, currentTime: number): boolean {
     return currentTime - entry.cachedAt >= options.ttlMs
+  }
+
+  function prune(currentTime: number): boolean {
+    let changed = false
+    for (const [key, entry] of entries.entries()) {
+      if (isExpired(entry, currentTime)) {
+        entries.delete(key)
+        changed = true
+      }
+    }
+    while (entries.size > maxEntries) {
+      const oldestKey = entries.keys().next().value
+      if (oldestKey === undefined) {
+        break
+      }
+      entries.delete(oldestKey)
+      changed = true
+    }
+    return changed
   }
 
   function persist(): void {
     if (options.storage === null) {
       return
     }
-    const currentTime = options.now()
+    prune(options.now())
     const payload: Record<string, GeocodingCacheEntry> = {}
     for (const [key, entry] of entries.entries()) {
-      if (isExpired(entry, currentTime)) {
-        entries.delete(key)
-      } else {
-        payload[key] = entry
-      }
+      payload[key] = entry
     }
     try {
       options.storage.setItem(GEOCODING_CACHE_STORAGE_KEY, JSON.stringify(payload))
@@ -122,20 +151,28 @@ export function createGeocodingCache(options: GeocodingCacheOptions): GeocodingC
     }
   }
 
+  if (loaded.dirty) {
+    persist()
+  }
+
   return {
     get(key) {
       const entry = entries.get(key)
       if (entry === undefined) {
         return undefined
       }
-      if (!isExpired(entry, options.now())) {
-        return entry.results
+      if (isExpired(entry, options.now())) {
+        entries.delete(key)
+        return undefined
       }
+      // Lecture = utilisation récente pour la politique LRU.
       entries.delete(key)
-      return undefined
+      entries.set(key, entry)
+      return entry.results
     },
 
     set(key, results) {
+      entries.delete(key)
       entries.set(key, {
         results,
         cachedAt: options.now(),

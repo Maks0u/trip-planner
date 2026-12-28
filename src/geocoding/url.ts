@@ -10,7 +10,7 @@ function normalizeQuery(query: string): string {
   return query.trim().toLowerCase().replace(/\s+/g, ' ')
 }
 
-function normalizeBaseUrl(raw: string): string | null {
+export function normalizeGeocodingBaseUrl(raw: string): string | null {
   const trimmed = raw.trim()
   if (trimmed === '') {
     return null
@@ -32,7 +32,7 @@ export function createGeocodingRequestTarget(
   baseUrl: string,
   query: string,
 ): GeocodingRequestTarget | null {
-  const normalizedBaseUrl = normalizeBaseUrl(baseUrl)
+  const normalizedBaseUrl = normalizeGeocodingBaseUrl(baseUrl)
   if (normalizedBaseUrl === null) {
     return null
   }

@@ -17,6 +17,7 @@ export type GeocodingErrorKind =
   | 'empty-query'
   | 'invalid-url'
   | 'network'
+  | 'timeout'
   | 'rate-limit'
   | 'http'
   | 'invalid-response'
@@ -41,6 +42,8 @@ export interface GeocodingServiceOptions {
   minIntervalMs?: number
   storage?: GeocodingCacheStorage | null
   cacheTtlMs?: number
+  cacheMaxEntries?: number
+  requestTimeoutMs?: number
 }
 
 export interface GeocodingService {

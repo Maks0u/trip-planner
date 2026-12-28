@@ -2,8 +2,10 @@ import { getDefaultBrowserStorage } from './browser-storage'
 import { createGeocodingCache } from './geocoding/cache'
 import {
   DEFAULT_CACHE_TTL_MS,
+  DEFAULT_MAX_CACHE_ENTRIES,
   DEFAULT_MIN_INTERVAL_MS,
   DEFAULT_NOMINATIM_URL,
+  DEFAULT_REQUEST_TIMEOUT_MS,
 } from './geocoding/constants'
 import { parseNominatimResponse } from './geocoding/nominatim'
 import { createRequestThrottle } from './geocoding/throttle'
@@ -12,15 +14,23 @@ import type {
   GeocodingService,
   GeocodingServiceOptions,
 } from './geocoding/types'
-import { createGeocodingRequestTarget, loadBaseUrl, persistBaseUrl } from './geocoding/url'
+import {
+  createGeocodingRequestTarget,
+  loadBaseUrl,
+  persistBaseUrl,
+  type GeocodingRequestTarget,
+} from './geocoding/url'
 
 export {
   DEFAULT_CACHE_TTL_MS,
+  DEFAULT_MAX_CACHE_ENTRIES,
   DEFAULT_MIN_INTERVAL_MS,
   DEFAULT_NOMINATIM_URL,
+  DEFAULT_REQUEST_TIMEOUT_MS,
   GEOCODING_CACHE_STORAGE_KEY,
   GEOCODING_BASE_URL_STORAGE_KEY,
 } from './geocoding/constants'
+export { normalizeGeocodingBaseUrl } from './geocoding/url'
 export type {
   GeocodingCacheEntry,
   GeocodingCacheStorage,
@@ -47,10 +57,88 @@ export function createGeocodingService(
   const sleep = options.sleep ?? defaultSleep
   const minIntervalMs = options.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS
   const cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS
+  const cacheMaxEntries = options.cacheMaxEntries ?? DEFAULT_MAX_CACHE_ENTRIES
+  const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
 
-  const cache = createGeocodingCache({ storage, now, ttlMs: cacheTtlMs })
+  const cache = createGeocodingCache({
+    storage,
+    now,
+    ttlMs: cacheTtlMs,
+    maxEntries: cacheMaxEntries,
+  })
   const throttle = createRequestThrottle({ now, sleep, minIntervalMs })
   const inFlightRequests = new Map<string, Promise<GeocodingSearchOutcome>>()
+
+  function createTimeoutOutcome(): GeocodingSearchOutcome {
+    return {
+      ok: false,
+      kind: 'timeout',
+      message:
+        'Le service de recherche ne répond pas dans le délai imparti. Réessayez plus tard ou saisissez les coordonnées manuellement.',
+    }
+  }
+
+  async function performRequest(target: GeocodingRequestTarget): Promise<GeocodingSearchOutcome> {
+    const controller = new AbortController()
+    let timedOut = false
+    let timeoutId: ReturnType<typeof setTimeout> | undefined
+
+    const operation = (async (): Promise<GeocodingSearchOutcome> => {
+      await throttle.wait()
+      if (timedOut) return createTimeoutOutcome()
+
+      let response: Response
+      try {
+        response = await fetchImpl(target.url.toString(), {
+          method: 'GET',
+          headers: {
+            Accept: 'application/json',
+          },
+          signal: controller.signal,
+        })
+      } catch {
+        if (timedOut) return createTimeoutOutcome()
+        return {
+          ok: false,
+          kind: 'network',
+          message:
+            'Impossible de joindre le service de recherche. Vérifiez votre connexion ou saisissez les coordonnées manuellement.',
+        }
+      }
+
+      if (timedOut) return createTimeoutOutcome()
+
+      const parsed = await parseNominatimResponse(response)
+      if (timedOut) return createTimeoutOutcome()
+      if (!parsed.ok) {
+        return parsed
+      }
+
+      cache.set(target.cacheKey, parsed.results)
+
+      return {
+        ok: true,
+        results: parsed.results,
+        fromCache: false,
+      }
+    })()
+
+    const timeout = new Promise<GeocodingSearchOutcome>((resolve) => {
+      timeoutId = setTimeout(() => {
+        timedOut = true
+        controller.abort()
+        resolve(createTimeoutOutcome())
+      }, requestTimeoutMs)
+    })
+
+    try {
+      return await Promise.race([operation, timeout])
+    } finally {
+      if (timeoutId !== undefined) {
+        clearTimeout(timeoutId)
+      }
+    }
+  }
 
   return {
     getBaseUrl() {
@@ -99,48 +187,14 @@ export function createGeocodingService(
         return pendingRequest
       }
 
-      const request = (async (): Promise<GeocodingSearchOutcome> => {
-        await throttle.wait()
-
-        let response: Response
-        try {
-          response = await fetchImpl(target.url.toString(), {
-            method: 'GET',
-            headers: {
-              Accept: 'application/json',
-            },
-          })
-        } catch {
-          return {
-            ok: false,
-            kind: 'network',
-            message:
-              'Impossible de joindre le service de recherche. Vérifiez votre connexion ou saisissez les coordonnées manuellement.',
-          }
-        }
-
-        const parsed = await parseNominatimResponse(response)
-        if (!parsed.ok) {
-          return parsed
-        }
-
-        cache.set(target.cacheKey, parsed.results)
-
-        return {
-          ok: true,
-          results: parsed.results,
-          fromCache: false,
-        }
-      })()
-
-      inFlightRequests.set(target.cacheKey, request)
-      try {
-        return await request
-      } finally {
+      let request: Promise<GeocodingSearchOutcome>
+      request = performRequest(target).finally(() => {
         if (inFlightRequests.get(target.cacheKey) === request) {
           inFlightRequests.delete(target.cacheKey)
         }
-      }
+      })
+      inFlightRequests.set(target.cacheKey, request)
+      return request
     },
   }
 }

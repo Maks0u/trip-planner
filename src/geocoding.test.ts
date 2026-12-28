@@ -95,6 +95,161 @@ describe('createGeocodingService', () => {
     expect(first).toEqual(second)
   })
 
+  it('ne coupe pas la requête partagée lorsqu’un appelant abandonne sa recherche', async () => {
+    let resolveFetch: ((response: Response) => void) | undefined
+    let capturedSignal: AbortSignal | undefined
+    const fetchImpl = vi.fn<typeof fetch>((_input, init) => {
+      capturedSignal = init?.signal ?? undefined
+      return new Promise<Response>((resolve) => {
+        resolveFetch = resolve
+      })
+    })
+    const service = createGeocodingService({
+      fetchImpl,
+      storage: null,
+      now: () => 0,
+      sleep: async () => {},
+      minIntervalMs: 0,
+      requestTimeoutMs: 10_000,
+    })
+
+    const abandoned = service.search('Lyon')
+    void abandoned
+    const active = service.search('lyon')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(capturedSignal).toBeDefined()
+    expect(capturedSignal?.aborted).toBe(false)
+
+    resolveFetch?.(
+      jsonResponse([{ display_name: 'Lyon, France', lat: '45.7578', lon: '4.8320' }]),
+    )
+    const outcome = await active
+
+    expect(outcome).toEqual({
+      ok: true,
+      fromCache: false,
+      results: [{ displayName: 'Lyon, France', lat: '45.7578', lng: '4.8320' }],
+    })
+    expect(capturedSignal?.aborted).toBe(false)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(await abandoned).toEqual(outcome)
+  })
+
+  it('applique un timeout à la requête partagée, renvoie une issue dédiée et nettoie les requêtes en vol pour permettre un nouvel essai', async () => {
+    vi.useFakeTimers()
+    try {
+      let callCount = 0
+      const signals: Array<AbortSignal | undefined> = []
+      const fetchImpl = vi.fn<typeof fetch>((_input, init) => {
+        callCount += 1
+        signals.push(init?.signal ?? undefined)
+        if (callCount === 1) {
+          return new Promise<Response>(() => {})
+        }
+        return Promise.resolve(
+          jsonResponse([{ display_name: 'Lyon, France', lat: '45.7578', lon: '4.8320' }]),
+        )
+      })
+      const service = createGeocodingService({
+        fetchImpl,
+        storage: null,
+        now: () => 0,
+        sleep: async () => {},
+        minIntervalMs: 0,
+        requestTimeoutMs: 250,
+      })
+
+      const timedOut = service.search('Lyon')
+      await vi.advanceTimersByTimeAsync(250)
+      const outcome = await timedOut
+
+      expect(outcome).toEqual({
+        ok: false,
+        kind: 'timeout',
+        message: expect.stringContaining('délai imparti'),
+      })
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+      expect(signals[0]?.aborted).toBe(true)
+
+      const retry = await service.search('Lyon')
+      expect(retry).toEqual({
+        ok: true,
+        fromCache: false,
+        results: [{ displayName: 'Lyon, France', lat: '45.7578', lng: '4.8320' }],
+      })
+      expect(fetchImpl).toHaveBeenCalledTimes(2)
+      expect(signals[1]?.aborted).toBe(false)
+
+      const cached = await service.search('Lyon')
+      expect(cached).toEqual({
+        ok: true,
+        fromCache: true,
+        results: [{ displayName: 'Lyon, France', lat: '45.7578', lng: '4.8320' }],
+      })
+      expect(fetchImpl).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('ignore une réponse tardive après timeout sans empoisonner le cache', async () => {
+    vi.useFakeTimers()
+    try {
+      let callCount = 0
+      let resolveFirst: ((response: Response) => void) | undefined
+      const fetchImpl = vi.fn<typeof fetch>(() => {
+        callCount += 1
+        if (callCount === 1) {
+          return new Promise<Response>((resolve) => {
+            resolveFirst = resolve
+          })
+        }
+        return Promise.resolve(
+          jsonResponse([{ display_name: 'Lyon frais', lat: '45.7578', lon: '4.8320' }]),
+        )
+      })
+      const service = createGeocodingService({
+        fetchImpl,
+        storage: null,
+        now: () => 0,
+        sleep: async () => {},
+        minIntervalMs: 0,
+        requestTimeoutMs: 100,
+      })
+
+      const timedOut = service.search('Lyon')
+      await vi.advanceTimersByTimeAsync(100)
+      expect(await timedOut).toMatchObject({ ok: false, kind: 'timeout' })
+
+      resolveFirst?.(
+        jsonResponse([{ display_name: 'Lyon périmé', lat: '0', lon: '0' }]),
+      )
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+
+      const retry = await service.search('Lyon')
+      expect(fetchImpl).toHaveBeenCalledTimes(2)
+      expect(retry).toEqual({
+        ok: true,
+        fromCache: false,
+        results: [{ displayName: 'Lyon frais', lat: '45.7578', lng: '4.8320' }],
+      })
+
+      const cached = await service.search('Lyon')
+      expect(cached).toEqual({
+        ok: true,
+        fromCache: true,
+        results: [{ displayName: 'Lyon frais', lat: '45.7578', lng: '4.8320' }],
+      })
+      expect(fetchImpl).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('réutilise le cache de session pour une même requête et isole le cache par URL de service', async () => {
     const clock = createFakeClock(0)
     const fetchImpl = vi
@@ -473,6 +628,107 @@ describe('createGeocodingService', () => {
       results: [{ displayName: 'Lyon (v2)', lat: '45.7590', lng: '4.8350' }],
     })
     expect(fetch4).not.toHaveBeenCalled()
+  })
+
+  it('purge les entrées expirées et invalides au chargement du cache persistant', async () => {
+    const storage = createMemoryStorage()
+    const expiredKey = `${DEFAULT_NOMINATIM_URL}::ancien`
+    const recentKey = `${DEFAULT_NOMINATIM_URL}::recent`
+    storage.setItem(
+      GEOCODING_CACHE_STORAGE_KEY,
+      JSON.stringify({
+        [expiredKey]: {
+          results: [{ displayName: 'Ancien', lat: '1', lng: '2' }],
+          cachedAt: 2000,
+        },
+        [recentKey]: {
+          results: [{ displayName: 'Récent', lat: '3', lng: '4' }],
+          cachedAt: 4500,
+        },
+        [`${DEFAULT_NOMINATIM_URL}::corrompu`]: {
+          results: [{ displayName: 123 }],
+          cachedAt: 4500,
+        },
+      }),
+    )
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse([{ display_name: 'Ancien rafraîchi', lat: '1', lon: '2' }]),
+      )
+    const service = createGeocodingService({
+      storage,
+      fetchImpl,
+      now: () => 5000,
+      sleep: async () => {},
+      minIntervalMs: 0,
+      cacheTtlMs: 1000,
+    })
+
+    const persisted = JSON.parse(storage.getItem(GEOCODING_CACHE_STORAGE_KEY)!) as Record<
+      string,
+      unknown
+    >
+    expect(Object.keys(persisted)).toEqual([recentKey])
+
+    expect(await service.search('recent')).toEqual({
+      ok: true,
+      fromCache: true,
+      results: [{ displayName: 'Récent', lat: '3', lng: '4' }],
+    })
+    expect(fetchImpl).not.toHaveBeenCalled()
+
+    expect(await service.search('ancien')).toEqual({
+      ok: true,
+      fromCache: false,
+      results: [{ displayName: 'Ancien rafraîchi', lat: '1', lng: '2' }],
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it('borne le nombre d’entrées du cache persistant et évince les entrées les moins récemment utilisées', async () => {
+    const storage = createMemoryStorage()
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input))
+      const query = url.searchParams.get('q') ?? ''
+      return jsonResponse([{ display_name: query, lat: '1', lon: '2' }])
+    })
+    const service = createGeocodingService({
+      storage,
+      fetchImpl,
+      now: () => 0,
+      sleep: async () => {},
+      minIntervalMs: 0,
+      cacheMaxEntries: 3,
+    })
+
+    for (const query of ['a', 'b', 'c']) {
+      expect((await service.search(query)).ok).toBe(true)
+    }
+    // Utilisation récente de « a » : « b » devient la plus ancienne entrée.
+    expect(await service.search('a')).toMatchObject({ ok: true, fromCache: true })
+    expect(await service.search('d')).toMatchObject({ ok: true, fromCache: false })
+    expect(fetchImpl).toHaveBeenCalledTimes(4)
+
+    const persisted = JSON.parse(storage.getItem(GEOCODING_CACHE_STORAGE_KEY)!) as Record<
+      string,
+      unknown
+    >
+    expect(Object.keys(persisted)).toHaveLength(3)
+    expect(Object.keys(persisted)).toEqual([
+      `${DEFAULT_NOMINATIM_URL}::c`,
+      `${DEFAULT_NOMINATIM_URL}::a`,
+      `${DEFAULT_NOMINATIM_URL}::d`,
+    ])
+
+    // « b » a été évincé : une nouvelle recherche repasse par le réseau.
+    expect(await service.search('b')).toMatchObject({ ok: true, fromCache: false })
+    expect(fetchImpl).toHaveBeenCalledTimes(5)
+    const capped = JSON.parse(storage.getItem(GEOCODING_CACHE_STORAGE_KEY)!) as Record<
+      string,
+      unknown
+    >
+    expect(Object.keys(capped)).toHaveLength(3)
   })
 
   it('conserve le changement d’URL en mémoire quand le stockage est indisponible', () => {

@@ -103,11 +103,9 @@ export function App(props: AppProps) {
 
         <Suspense
           fallback={
-            <section className="map-pane" aria-label="Carte des POIs">
-              <div className="map-placeholder" role="status">
-                Chargement de la carte…
-              </div>
-            </section>
+            <div className="map-placeholder" role="status">
+              Chargement de la carte…
+            </div>
           }
         >
           <LazyMapPane

@@ -1,6 +1,6 @@
 import { Editor } from '@tiptap/core'
 import type { JSONContent } from '@tiptap/core'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { App } from './App'
@@ -264,5 +264,39 @@ describe('Carte MapLibre dans le shell React', () => {
     render(<App storage={storage} mapFactory={() => fake.map} />)
     act(() => fake.emit('load'))
     expect(fake.poiData().features.map((f) => f.properties.label)).toEqual(['Paris'])
+  })
+
+  it('un import met à jour la carte et ne sauvegarde le document qu’une seule fois', async () => {
+    const fake = createFakeMap()
+    const storage = {
+      getItem: () => null,
+      setItem: vi.fn(),
+      removeItem: () => {},
+    }
+    render(<App storage={storage} mapFactory={() => fake.map} />)
+    act(() => fake.emit('load'))
+    expect(fake.poiData().features).toHaveLength(0)
+
+    const imported = {
+      title: 'Import carte',
+      version: 1,
+      doc: {
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [poi(NANTES)] }],
+      },
+    }
+    const file = new File([JSON.stringify(imported)], 'carte.json', {
+      type: 'application/json',
+    })
+    fireEvent.change(screen.getByLabelText('Fichier JSON à importer'), {
+      target: { files: [file] },
+    })
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Titre du document')).toHaveValue('Import carte')
+    })
+    expect(fake.poiData().features.map((f) => f.properties.label)).toEqual(['Nantes'])
+    expect(storage.setItem).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(storage.setItem.mock.calls[0]![1]).title).toBe('Import carte')
   })
 })

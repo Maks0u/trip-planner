@@ -1,5 +1,5 @@
 import type { JSONContent } from '@tiptap/core'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
@@ -46,6 +46,23 @@ async function uploadJson(json: string, name = 'voyage.json') {
   const input = screen.getByLabelText('Fichier JSON à importer')
   const file = new File([json], name, { type: 'application/json' })
   fireEvent.change(input, { target: { files: [file] } })
+}
+
+function deferredUploadFile(json: string, name = 'voyage.json') {
+  let resolveText!: (value: string) => void
+  let rejectText!: (reason?: unknown) => void
+  const promise = new Promise<string>((resolve, reject) => {
+    resolveText = resolve
+    rejectText = reject
+  })
+  const file = new File([json], name, { type: 'application/json' })
+  Object.defineProperty(file, 'text', { value: () => promise })
+  return {
+    file,
+    promise,
+    resolve: () => resolveText(json),
+    reject: (reason?: unknown) => rejectText(reason),
+  }
 }
 
 describe('Cycle de vie du document (React)', () => {
@@ -230,5 +247,50 @@ describe('Cycle de vie du document (React)', () => {
     const { unmount } = render(<App storage={createMemoryStorage()} mapFactory={noopMapFactory} />)
     await uploadJson(serializeDocumentFile(savedFile()))
     expect(() => unmount()).not.toThrow()
+  })
+
+  it('persiste le contenu en attente lors du démontage', async () => {
+    const user = userEvent.setup()
+    const storage = createMemoryStorage()
+    const { unmount } = render(<App storage={storage} mapFactory={noopMapFactory} />)
+    const editor = screen.getByLabelText('Contenu du voyage')
+
+    await user.click(editor)
+    await user.keyboard('Bonjour')
+    expect(storage.setItem).not.toHaveBeenCalled()
+
+    unmount()
+    expect(storage.setItem).toHaveBeenCalledTimes(1)
+    const saved = JSON.parse(storage.data.get(DOCUMENT_STORAGE_KEY)!) as TripDocumentFile
+    expect(JSON.stringify(saved.doc)).toContain('Bonjour')
+  })
+
+  it('deux imports via l’input fichier : le dernier sélectionné gagne, sans erreur obsolète ni double écriture', async () => {
+    const storage = createMemoryStorage()
+    render(<App storage={storage} confirm={() => true} mapFactory={noopMapFactory} />)
+
+    const first = deferredUploadFile(serializeDocumentFile(savedFile('Premier voyage')))
+    const second = deferredUploadFile(serializeDocumentFile(savedFile('Second voyage')))
+    const input = screen.getByLabelText('Fichier JSON à importer')
+
+    fireEvent.change(input, { target: { files: [first.file] } })
+    fireEvent.change(input, { target: { files: [second.file] } })
+
+    await act(async () => {
+      second.resolve()
+      await second.promise
+    })
+    await waitFor(() => {
+      expect(screen.getByLabelText('Titre du document')).toHaveValue('Second voyage')
+    })
+    expect(storage.setItem).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      first.reject(new Error('lecture lente'))
+      await first.promise.catch(() => undefined)
+    })
+    expect(screen.getByLabelText('Titre du document')).toHaveValue('Second voyage')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(storage.setItem).toHaveBeenCalledTimes(1)
   })
 })

@@ -5,14 +5,21 @@ import {
   type MapView,
   type MapViewFactory,
 } from '../map-view'
+import type { DocumentChangeSignal } from '../open-document'
 
 export interface MapPaneProps {
   editor: Editor | null
+  documentChanges?: DocumentChangeSignal
   styleUrl?: string
   mapFactory?: MapViewFactory
 }
 
-export function MapPane({ editor, styleUrl, mapFactory }: MapPaneProps) {
+export function MapPane({
+  editor,
+  documentChanges,
+  styleUrl,
+  mapFactory,
+}: MapPaneProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<MapView | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -39,6 +46,12 @@ export function MapPane({ editor, styleUrl, mapFactory }: MapPaneProps) {
     if (!editor) return
     viewRef.current?.update(editor.getJSON(), { fit: true })
 
+    if (documentChanges) {
+      return documentChanges.subscribe(() => {
+        viewRef.current?.update(editor.getJSON())
+      })
+    }
+
     const handleUpdate = () => {
       viewRef.current?.update(editor.getJSON())
     }
@@ -46,7 +59,7 @@ export function MapPane({ editor, styleUrl, mapFactory }: MapPaneProps) {
     return () => {
       editor.off('update', handleUpdate)
     }
-  }, [editor, styleUrl, mapFactory])
+  }, [editor, documentChanges, styleUrl, mapFactory])
 
   return (
     <section className="map-pane" aria-label="Carte des POIs">

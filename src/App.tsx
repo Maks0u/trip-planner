@@ -1,25 +1,15 @@
-import type { Content, JSONContent } from '@tiptap/core'
 import { useEditor } from '@tiptap/react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { DocumentBar } from './components/document-bar'
 import { MapPane } from './components/map-pane'
 import { SimpleEditor } from '@/components/tiptap-templates/simple/simple-editor'
-import {
-  DOCUMENT_FORMAT_VERSION,
-  isDocumentDirty,
-  parseDocumentFile,
-} from './document-file'
 import { downloadDocumentFile } from './document-download'
-import { DocumentLifecycleContext } from './document-lifecycle-context'
-import {
-  getDefaultDocumentStorage,
-  loadSavedDocument,
-  saveDocument,
-  type DocumentStorage,
-} from './document-storage'
-import { clearEditorHistory, createEditorExtensions } from './editor'
+import { createTiptapOpenDocumentEditor } from './document-editor'
+import { getDefaultDocumentStorage, type DocumentStorage } from './document-storage'
+import { createEditorExtensions } from './editor'
 import { createGeocodingService, type GeocodingServiceOptions } from './geocoding'
 import type { MapViewFactory } from './map-view'
+import { createOpenDocument } from './open-document'
 
 export interface AppProps {
   storage?: DocumentStorage | null
@@ -36,21 +26,18 @@ export function App(props: AppProps) {
     props.storage === undefined ? getDefaultDocumentStorage() : null,
   )
   const storage = props.storage !== undefined ? props.storage : fallbackStorage
-  const confirmFn = (message: string): boolean =>
-    props.confirm ? props.confirm(message) : window.confirm(message)
 
-  const [initialLoad] = useState(() => loadSavedDocument(storage))
-  const initialValue = initialLoad.ok ? initialLoad.value : null
-
-  const [title, setTitle] = useState(initialValue?.title ?? '')
-  const titleRef = useRef(title)
-  titleRef.current = title
-  const [importError, setImportError] = useState<string | null>(null)
-  const [warning, setWarning] = useState<string | null>(
-    initialLoad.ok ? null : initialLoad.error,
+  const [openDocument] = useState(() =>
+    createOpenDocument({
+      storage,
+      confirm: (message) =>
+        props.confirm ? props.confirm(message) : window.confirm(message),
+    }),
   )
-  const [documentGeneration, setDocumentGeneration] = useState(0)
-  const mountedRef = useRef(true)
+  const documentState = useSyncExternalStore(
+    openDocument.subscribe,
+    openDocument.getState,
+  )
 
   const [extensions] = useState(() => createEditorExtensions())
   const [editorProps] = useState(() => ({
@@ -67,143 +54,59 @@ export function App(props: AppProps) {
     immediatelyRender: false,
     shouldRerenderOnTransaction: false,
     extensions,
-    content: initialValue?.doc,
+    content: openDocument.initialDocument ?? undefined,
     editorProps,
   })
 
-  const persist = (nextTitle: string, docJson?: JSONContent) => {
-    if (!editor || editor.isDestroyed) return
-    const result = saveDocument(storage, {
-      title: nextTitle,
-      version: DOCUMENT_FORMAT_VERSION,
-      doc: docJson ?? editor.getJSON(),
-    })
-    setWarning(result.ok ? null : result.error)
-  }
-  const persistRef = useRef(persist)
-  persistRef.current = persist
-
   useEffect(() => {
-    mountedRef.current = true
     if (!editor) return
-    const handleUpdate = () => {
-      persistRef.current(titleRef.current, editor.getJSON())
-    }
-    editor.on('update', handleUpdate)
-    return () => {
-      editor.off('update', handleUpdate)
-    }
-  }, [editor])
+    return openDocument.attachEditor(createTiptapOpenDocumentEditor(editor))
+  }, [editor, openDocument])
 
   useEffect(() => {
     return () => {
-      mountedRef.current = false
+      openDocument.dispose()
     }
-  }, [])
-
-  const handleTitleChange = (nextTitle: string) => {
-    titleRef.current = nextTitle
-    setTitle(nextTitle)
-    persist(nextTitle, undefined)
-  }
-
-  const replaceDocument = (nextTitle: string, docContent: Content) => {
-    if (!editor || editor.isDestroyed) return
-    // Signale aux popovers POI de se fermer avant/pendant le remplacement.
-    setDocumentGeneration((gen) => gen + 1)
-    setImportError(null)
-    titleRef.current = nextTitle
-    setTitle(nextTitle)
-    editor.commands.setContent(docContent)
-    clearEditorHistory(editor)
-    persist(nextTitle, editor.getJSON())
-  }
-
-  const handleNewDocument = () => {
-    if (!editor || editor.isDestroyed) return
-    if (isDocumentDirty(titleRef.current, editor.getJSON())) {
-      const confirmed = confirmFn(
-        'Le document actuel contient des modifications qui seront perdues. Créer un nouveau document vierge ?',
-      )
-      if (!confirmed) return
-    }
-    replaceDocument('', '')
-  }
-
-  const handleImportFile = (file: File) => {
-    if (!editor || editor.isDestroyed) return
-    void (async () => {
-      let raw: string
-      try {
-        raw = await file.text()
-      } catch {
-        if (mountedRef.current) setImportError('Impossible de lire le fichier sélectionné.')
-        return
-      }
-      if (!mountedRef.current || !editor || editor.isDestroyed) return
-
-      const result = parseDocumentFile(raw)
-      if (!result.ok) {
-        setImportError(result.error)
-        return
-      }
-
-      if (isDocumentDirty(titleRef.current, editor.getJSON())) {
-        const confirmed = confirmFn(
-          'Le document actuel contient des modifications qui seront remplacées par le fichier importé. Continuer ?',
-        )
-        if (!confirmed) return
-      }
-
-      replaceDocument(result.value.title, result.value.doc)
-    })()
-  }
+  }, [openDocument])
 
   const handleExport = () => {
-    if (!editor || editor.isDestroyed) return
-    downloadDocumentFile({
-      title,
-      version: DOCUMENT_FORMAT_VERSION,
-      doc: editor.getJSON(),
-    })
+    downloadDocumentFile(openDocument.exportSnapshot())
   }
 
-  const lifecycleValue = useMemo(
-    () => ({ documentGeneration }),
-    [documentGeneration],
-  )
-
   return (
-    <DocumentLifecycleContext.Provider value={lifecycleValue}>
-      <main className="app-shell">
-        <header className="document-banner" aria-label="Barre de document">
-          <DocumentBar
-            title={title}
-            error={importError}
-            warning={warning}
-            onTitleChange={handleTitleChange}
-            onNewDocument={handleNewDocument}
-            onImportFile={handleImportFile}
-            onExport={handleExport}
-          />
-        </header>
+    <main className="app-shell">
+      <header className="document-banner" aria-label="Barre de document">
+        <DocumentBar
+          title={documentState.title}
+          error={documentState.importError}
+          warning={documentState.warning}
+          onTitleChange={openDocument.setTitle}
+          onNewDocument={() => {
+            openDocument.newDocument()
+          }}
+          onImportFile={(file) => {
+            void openDocument.importFile(file)
+          }}
+          onExport={handleExport}
+        />
+      </header>
 
-        <div className="workspace">
-          <section className="editor-pane" aria-label="Éditeur du voyage">
-            <SimpleEditor
-              editor={editor}
-              documentGeneration={documentGeneration}
-              geocodingService={geocodingService}
-            />
-          </section>
-
-          <MapPane
+      <div className="workspace">
+        <section className="editor-pane" aria-label="Éditeur du voyage">
+          <SimpleEditor
             editor={editor}
-            styleUrl={props.styleUrl}
-            mapFactory={props.mapFactory}
+            documentGeneration={documentState.documentGeneration}
+            geocodingService={geocodingService}
           />
-        </div>
-      </main>
-    </DocumentLifecycleContext.Provider>
+        </section>
+
+        <MapPane
+          editor={editor}
+          documentChanges={openDocument.changes}
+          styleUrl={props.styleUrl}
+          mapFactory={props.mapFactory}
+        />
+      </div>
+    </main>
   )
 }

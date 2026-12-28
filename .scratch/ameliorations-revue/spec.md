@@ -1,6 +1,6 @@
 # Spec : Fiabilisation, performance et nettoyage issus de la revue de code
 
-Status: ready-for-agent
+Status: done
 
 ## Problem Statement
 

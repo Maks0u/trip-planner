@@ -1,7 +1,6 @@
 import { useEditor } from '@tiptap/react'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react'
 import { DocumentBar } from './components/document-bar'
-import { MapPane } from './components/map-pane'
 import { SimpleEditor } from '@/components/tiptap-templates/simple/simple-editor'
 import { downloadDocumentFile } from './document-download'
 import { createTiptapOpenDocumentEditor } from './document-editor'
@@ -10,6 +9,8 @@ import { createEditorExtensions } from './editor'
 import { createGeocodingService, type GeocodingServiceOptions } from './geocoding'
 import type { MapViewFactory } from './map-view'
 import { createOpenDocument } from './open-document'
+
+const LazyMapPane = lazy(() => import('./components/map-pane'))
 
 export interface AppProps {
   storage?: DocumentStorage | null
@@ -100,12 +101,22 @@ export function App(props: AppProps) {
           />
         </section>
 
-        <MapPane
-          editor={editor}
-          documentChanges={openDocument.changes}
-          styleUrl={props.styleUrl}
-          mapFactory={props.mapFactory}
-        />
+        <Suspense
+          fallback={
+            <section className="map-pane" aria-label="Carte des POIs">
+              <div className="map-placeholder" role="status">
+                Chargement de la carte…
+              </div>
+            </section>
+          }
+        >
+          <LazyMapPane
+            editor={editor}
+            documentChanges={openDocument.changes}
+            styleUrl={props.styleUrl}
+            mapFactory={props.mapFactory}
+          />
+        </Suspense>
       </div>
     </main>
   )

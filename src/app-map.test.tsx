@@ -7,85 +7,12 @@ import { App } from './App'
 import { MapPane } from './components/map-pane'
 import { DOCUMENT_STORAGE_KEY } from './document-storage'
 import { createEditorExtensions } from './editor'
-import type { PoiFeatureCollection, RouteFeatureCollection } from './map-data'
 import {
   MAP_LOAD_ERROR_MESSAGE,
+  MAP_RUNTIME_ERROR_MESSAGE,
   POI_SOURCE_ID,
-  ROUTE_SOURCE_ID,
-  type GeoJSONSourceConfig,
-  type MapInstanceLike,
-  type MapLayerConfig,
 } from './map-view'
-
-type Handler = (event?: unknown) => void
-
-function createFakeMap() {
-  const listeners = new Map<string, Set<Handler>>()
-  const sources = new Map<
-    string,
-    GeoJSONSourceConfig & { data: GeoJSONSourceConfig['data']; setData: ReturnType<typeof vi.fn<(data: GeoJSONSourceConfig['data']) => void>> }
-  >()
-  const layers: MapLayerConfig[] = []
-  const on = vi.fn((event: string, layerOrHandler: unknown, maybeHandler?: unknown) => {
-    const handler = (typeof layerOrHandler === 'function' ? layerOrHandler : maybeHandler) as Handler
-    if (!listeners.has(event)) listeners.set(event, new Set())
-    listeners.get(event)!.add(handler)
-  })
-  const off = vi.fn((event: string, layerOrHandler: unknown, maybeHandler?: unknown) => {
-    const handler = (typeof layerOrHandler === 'function' ? layerOrHandler : maybeHandler) as Handler
-    listeners.get(event)?.delete(handler)
-  })
-  const addSource = vi.fn((id: string, config: GeoJSONSourceConfig) => {
-    const entry = { ...config, data: config.data, setData: vi.fn<(data: GeoJSONSourceConfig['data']) => void>() }
-    entry.setData.mockImplementation((data: GeoJSONSourceConfig['data']) => {
-      entry.data = data
-    })
-    sources.set(id, entry)
-  })
-  const addLayer = vi.fn((layer: MapLayerConfig) => {
-    layers.push(layer)
-  })
-  const easeTo = vi.fn()
-  const fitBounds = vi.fn()
-  const remove = vi.fn()
-
-  const map: MapInstanceLike = {
-    on: on as MapInstanceLike['on'],
-    off: off as MapInstanceLike['off'],
-    addSource,
-    getSource: (id) => sources.get(id),
-    addLayer,
-    addControl: () => {},
-    easeTo,
-    fitBounds,
-    getCanvas: () => ({ style: { cursor: '' } }),
-    remove,
-  }
-
-  return {
-    map,
-    off,
-    easeTo,
-    fitBounds,
-    remove,
-    sources,
-    layers,
-    emit(event: string) {
-      for (const handler of [...(listeners.get(event) ?? [])]) handler({})
-    },
-    listenerCount() {
-      let count = 0
-      for (const set of listeners.values()) count += set.size
-      return count
-    },
-    poiData(): PoiFeatureCollection {
-      return sources.get(POI_SOURCE_ID)!.data as PoiFeatureCollection
-    },
-    routeData(): RouteFeatureCollection {
-      return sources.get(ROUTE_SOURCE_ID)!.data as RouteFeatureCollection
-    },
-  }
-}
+import { createFakeMap } from './test/fake-map'
 
 const PARIS = { label: 'Paris', lat: '48.8566', lng: '2.3522' }
 const LYON = { label: 'Lyon', lat: '45.764', lng: '4.8357' }
@@ -152,9 +79,10 @@ describe('Carte MapLibre dans le shell React', () => {
       />,
     )
 
-    expect(factory).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(factory).toHaveBeenCalledTimes(1))
     expect(factory.mock.calls[0]![1]).toBe('https://example.test/style.json')
     const mapContainer = container.querySelector('.map-container') as HTMLElement
+    expect(mapContainer).not.toBeNull()
     expect(mapContainer.dataset.mapStatus).toBe('loading')
 
     act(() => fake.emit('load'))
@@ -235,10 +163,11 @@ describe('Carte MapLibre dans le shell React', () => {
     editor.destroy()
   })
 
-  it('affiche une alerte accessible en cas d’échec du fond de carte sans casser l’éditeur', () => {
+  it('affiche une alerte accessible en cas d’échec du fond de carte sans casser l’éditeur', async () => {
     const fake = createFakeMap()
     const factory = vi.fn((_container: HTMLElement, _styleUrl: string) => fake.map)
     const { container } = render(<App storage={null} mapFactory={factory} />)
+    await waitFor(() => expect(container.querySelector('.map-container')).not.toBeNull())
     act(() => fake.emit('error'))
 
     expect(screen.getByRole('alert')).toHaveTextContent(MAP_LOAD_ERROR_MESSAGE)
@@ -249,7 +178,27 @@ describe('Carte MapLibre dans le shell React', () => {
     expect(screen.getByLabelText('Barre de document')).toBeInTheDocument()
   })
 
-  it('initialise la carte avec le document sauvegardé dès la création de l’éditeur', () => {
+  it('signale les erreurs post-chargement comme état dégradé non bloquant', async () => {
+    const fake = createFakeMap()
+    const editor = new Editor({
+      extensions: createEditorExtensions(),
+      content: sampleDoc,
+    })
+    render(<MapPane editor={editor} mapFactory={() => fake.map} />)
+    act(() => fake.emit('load'))
+    act(() => fake.emit('error'))
+
+    expect(screen.getByRole('status')).toHaveTextContent(MAP_RUNTIME_ERROR_MESSAGE)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.querySelector('.map-container')).toHaveAttribute(
+      'data-map-status',
+      'degraded',
+    )
+    expect(screen.getByLabelText('Carte des POIs')).toBeInTheDocument()
+    editor.destroy()
+  })
+
+  it('initialise la carte avec le document sauvegardé dès la création de l’éditeur', async () => {
     const fake = createFakeMap()
     const saved = {
       title: 'Voyage test',
@@ -261,7 +210,8 @@ describe('Carte MapLibre dans le shell React', () => {
       setItem: () => {},
       removeItem: () => {},
     }
-    render(<App storage={storage} mapFactory={() => fake.map} />)
+    const { container } = render(<App storage={storage} mapFactory={() => fake.map} />)
+    await waitFor(() => expect(container.querySelector('.map-container')).not.toBeNull())
     act(() => fake.emit('load'))
     expect(fake.poiData().features.map((f) => f.properties.label)).toEqual(['Paris'])
   })
@@ -273,7 +223,8 @@ describe('Carte MapLibre dans le shell React', () => {
       setItem: vi.fn(),
       removeItem: () => {},
     }
-    render(<App storage={storage} mapFactory={() => fake.map} />)
+    const { container } = render(<App storage={storage} mapFactory={() => fake.map} />)
+    await waitFor(() => expect(container.querySelector('.map-container')).not.toBeNull())
     act(() => fake.emit('load'))
     expect(fake.poiData().features).toHaveLength(0)
 

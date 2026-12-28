@@ -67,11 +67,12 @@ function deferredUploadFile(json: string, name = 'voyage.json') {
 
 describe('Cycle de vie du document (React)', () => {
   beforeEach(() => {
-    vi.stubGlobal('URL', {
-      ...URL,
-      createObjectURL: vi.fn(() => 'blob:test-document'),
-      revokeObjectURL: vi.fn(),
-    })
+    const NativeURL = globalThis.URL
+    class StubURL extends NativeURL {
+      static createObjectURL = vi.fn(() => 'blob:test-document')
+      static revokeObjectURL = vi.fn()
+    }
+    vi.stubGlobal('URL', StubURL)
   })
 
   afterEach(() => {

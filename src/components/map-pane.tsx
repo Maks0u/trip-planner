@@ -22,17 +22,20 @@ export function MapPane({
 }: MapPaneProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<MapView | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [runtimeError, setRuntimeError] = useState<string | null>(null)
 
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
 
-    setError(null)
+    setLoadError(null)
+    setRuntimeError(null)
     const view = createMapView(container, {
       styleUrl,
       mapFactory,
-      onLoadError: (message) => setError(message),
+      onLoadError: (message) => setLoadError(message),
+      onRuntimeError: (message) => setRuntimeError(message),
     })
     viewRef.current = view
 
@@ -72,12 +75,19 @@ export function MapPane({
           Recadrer les POIs
         </button>
       </div>
-      {error ? (
+      {loadError ? (
         <p className="map-error" role="alert">
-          {error}
+          {loadError}
+        </p>
+      ) : null}
+      {runtimeError ? (
+        <p className="map-warning" role="status">
+          {runtimeError}
         </p>
       ) : null}
       <div ref={containerRef} className="map-container" />
     </section>
   )
 }
+
+export default MapPane

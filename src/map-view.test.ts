@@ -4,15 +4,15 @@ import type { PoiFeatureCollection, RouteFeatureCollection } from './map-data'
 import {
   DEFAULT_MAP_STYLE_URL,
   FIT_BOUNDS_MAX_DURATION,
+  MAP_RUNTIME_ERROR_MESSAGE,
   POI_LAYER_ID,
   POI_SOURCE_ID,
   ROUTE_LAYER_ID,
   ROUTE_SOURCE_ID,
   createMapView,
-  type MapInstanceLike,
   type MapViewFactory,
-  type PopupInstanceLike,
 } from './map-view'
+import { createFakeMap, createFakePopup, type RecordedPopup } from './test/fake-map'
 
 const mapLibreMocks = vi.hoisted(() => {
   const addControl = vi.fn()
@@ -51,172 +51,6 @@ vi.mock('maplibre-gl', () => ({
   Popup: mapLibreMocks.Popup,
   setWorkerUrl: vi.fn(),
 }))
-
-type TestFeatureCollection = PoiFeatureCollection | RouteFeatureCollection
-
-interface RecordedSource {
-  setData: ReturnType<typeof vi.fn<(data: TestFeatureCollection) => void>>
-  getClusterExpansionZoom: ReturnType<typeof vi.fn<(clusterId: number) => Promise<number>>>
-  data: TestFeatureCollection
-  config: {
-    type: 'geojson'
-    data: TestFeatureCollection
-    cluster?: boolean
-    clusterMaxZoom?: number
-    clusterRadius?: number
-  }
-}
-
-interface RecordedLayer {
-  id: string
-  type: string
-  source: string
-  filter?: unknown[]
-  layout?: Record<string, unknown>
-  paint?: Record<string, unknown>
-}
-
-interface RecordedPopup {
-  popup: PopupInstanceLike
-  lngLat?: [number, number]
-  content?: Node
-  addedTo?: unknown
-  removed: boolean
-}
-
-function createFakePopup(): RecordedPopup {
-  const recorded: RecordedPopup = {
-    popup: null as unknown as PopupInstanceLike,
-    removed: false,
-  }
-  const popup: PopupInstanceLike = {
-    setLngLat: vi.fn((lngLat: [number, number]) => {
-      recorded.lngLat = lngLat
-      return popup
-    }),
-    setDOMContent: vi.fn((node: Node) => {
-      recorded.content = node
-      return popup
-    }),
-    addTo: vi.fn((map: MapInstanceLike) => {
-      recorded.addedTo = map
-      return popup
-    }),
-    remove: vi.fn(() => {
-      recorded.removed = true
-    }),
-  }
-  recorded.popup = popup
-  return recorded
-}
-
-function createFakeMap() {
-  const listeners = new Map<string, Array<(event?: unknown) => void>>()
-  const layerListeners = new Map<string, Array<(event?: unknown) => void>>()
-  const sources = new Map<string, RecordedSource>()
-  const layers: RecordedLayer[] = []
-  const addControl = vi.fn()
-  const easeTo = vi.fn()
-  const fitBounds = vi.fn()
-  const remove = vi.fn()
-  const canvas = { style: { cursor: '' } }
-  const off = vi.fn(
-    (
-      event: string,
-      layerIdOrHandler: string | ((event?: unknown) => void),
-      maybeHandler?: (event?: unknown) => void,
-    ) => {
-      if (typeof layerIdOrHandler === 'string' && maybeHandler) {
-        const key = `${event}:${layerIdOrHandler}`
-        const list = layerListeners.get(key) ?? []
-        layerListeners.set(
-          key,
-          list.filter((fn) => fn !== maybeHandler),
-        )
-      } else if (typeof layerIdOrHandler === 'function') {
-        const list = listeners.get(event) ?? []
-        listeners.set(
-          event,
-          list.filter((fn) => fn !== layerIdOrHandler),
-        )
-      }
-    },
-  )
-
-  const map: MapInstanceLike = {
-    on(
-      event: string,
-      layerIdOrHandler: string | ((event?: unknown) => void),
-      maybeHandler?: (event?: unknown) => void,
-    ) {
-      if (typeof layerIdOrHandler === 'string' && maybeHandler) {
-        const key = `${event}:${layerIdOrHandler}`
-        const list = layerListeners.get(key) ?? []
-        list.push(maybeHandler)
-        layerListeners.set(key, list)
-      } else if (typeof layerIdOrHandler === 'function') {
-        const list = listeners.get(event) ?? []
-        list.push(layerIdOrHandler)
-        listeners.set(event, list)
-      }
-    },
-    off,
-    addSource(id, source) {
-      const setData = vi.fn<(data: TestFeatureCollection) => void>((data) => {
-        const current = sources.get(id)
-        if (current) current.data = data
-      })
-      const getClusterExpansionZoom = vi.fn<(clusterId: number) => Promise<number>>(() =>
-        Promise.resolve(12),
-      )
-      sources.set(id, { setData, getClusterExpansionZoom, data: source.data, config: source })
-    },
-    getSource(id) {
-      return sources.get(id)
-    },
-    addLayer(layer) {
-      layers.push({
-        id: layer.id,
-        type: layer.type,
-        source: layer.source,
-        filter: layer.filter,
-        layout: layer.layout,
-        paint: layer.paint,
-      })
-    },
-    addControl,
-    easeTo,
-    fitBounds,
-    getCanvas: () => canvas,
-    remove,
-  } as MapInstanceLike
-
-  return {
-    map,
-    sources,
-    layers,
-    addControl,
-    easeTo,
-    fitBounds,
-    remove,
-    off,
-    canvas,
-    emit(event: string, payload?: unknown) {
-      for (const handler of listeners.get(event) ?? []) {
-        handler(payload)
-      }
-    },
-    emitLayer(event: string, layerId: string, payload?: unknown) {
-      const key = `${event}:${layerId}`
-      for (const handler of layerListeners.get(key) ?? []) {
-        handler(payload)
-      }
-    },
-    layerListenerCount(event: string, layerId: string) {
-      return (layerListeners.get(`${event}:${layerId}`) ?? []).length
-    },
-  }
-}
 
 describe('createMapView', () => {
   it('utilise le style OpenFreeMap par défaut et ajoute la source pois après load', () => {
@@ -262,7 +96,8 @@ describe('createMapView', () => {
         },
       ],
     })
-    expect(fake.sources.get(ROUTE_SOURCE_ID)?.setData).toHaveBeenCalledWith({
+    expect(fake.sources.get(ROUTE_SOURCE_ID)?.setData).not.toHaveBeenCalled()
+    expect(fake.sources.get(ROUTE_SOURCE_ID)?.data).toEqual({
       type: 'FeatureCollection',
       features: [],
     })
@@ -758,6 +593,206 @@ describe('createMapView', () => {
     })
     expect(fake.fitBounds).not.toHaveBeenCalled()
     expect(fake.easeTo).not.toHaveBeenCalled()
+  })
+
+  it('ne renvoie pas les sources quand seules les données dérivées restent identiques', () => {
+    const fake = createFakeMap()
+    const container = document.createElement('div')
+    const view = createMapView(container, { mapFactory: () => fake.map })
+    fake.emit('load')
+
+    const doc = (text: string, firstLabel = 'Paris'): JSONContent => ({
+      type: 'doc',
+      content: [
+        {
+          type: 'bulletList',
+          content: [
+            {
+              type: 'listItem',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [
+                    { type: 'text', text },
+                    { type: 'poi', attrs: { label: firstLabel, lat: '48.8566', lng: '2.3522' } },
+                    { type: 'poi', attrs: { label: 'Lyon', lat: '45.764', lng: '4.8357' } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+
+    view.update(doc('Matin'))
+    const poiSource = fake.sources.get(POI_SOURCE_ID)!
+    const routeSource = fake.sources.get(ROUTE_SOURCE_ID)!
+    expect(poiSource.setData).toHaveBeenCalledTimes(1)
+    expect(routeSource.setData).toHaveBeenCalledTimes(1)
+
+    poiSource.setData.mockClear()
+    routeSource.setData.mockClear()
+    fake.fitBounds.mockClear()
+    fake.easeTo.mockClear()
+
+    view.update(doc('Soir'), { fit: true })
+    expect(poiSource.setData).not.toHaveBeenCalled()
+    expect(routeSource.setData).not.toHaveBeenCalled()
+    expect(fake.fitBounds).not.toHaveBeenCalled()
+    expect(fake.easeTo).not.toHaveBeenCalled()
+
+    view.update(doc('Soir', 'Paris centre'))
+    expect(poiSource.setData).toHaveBeenCalledTimes(1)
+    expect(routeSource.setData).not.toHaveBeenCalled()
+
+    poiSource.setData.mockClear()
+    const movedDoc: JSONContent = {
+      type: 'doc',
+      content: [
+        {
+          type: 'bulletList',
+          content: [
+            {
+              type: 'listItem',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [
+                    { type: 'poi', attrs: { label: 'Paris', lat: '48.8566', lng: '2.3522' } },
+                    { type: 'poi', attrs: { label: 'Lyon', lat: '45.764', lng: '4.9' } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+    view.update(movedDoc)
+    expect(poiSource.setData).toHaveBeenCalledTimes(1)
+    expect(routeSource.setData).toHaveBeenCalledTimes(1)
+  })
+
+  it('ferme la popup lorsque son POI change ou disparaît et la conserve s’il reste identique', () => {
+    const fake = createFakeMap()
+    const popups: RecordedPopup[] = []
+    const container = document.createElement('div')
+    const view = createMapView(container, {
+      mapFactory: () => fake.map,
+      popupFactory: () => {
+        const recorded = createFakePopup()
+        popups.push(recorded)
+        return recorded.popup
+      },
+    })
+    fake.emit('load')
+
+    const doc = (label: string, lng = '2.3522'): JSONContent => ({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Étape' },
+            { type: 'poi', attrs: { label, lat: '48.8566', lng } },
+          ],
+        },
+      ],
+    })
+
+    const clickPoi = (label: string, lng = '2.3522') => {
+      fake.emitLayer('click', POI_LAYER_ID, {
+        features: [
+          {
+            geometry: { type: 'Point', coordinates: [Number(lng), 48.8566] },
+            properties: { label, lat: '48.8566', lng },
+          },
+        ],
+      })
+    }
+
+    clickPoi('Paris')
+    expect(popups).toHaveLength(1)
+    view.update(doc('Paris'))
+    expect(popups[0]!.removed).toBe(false)
+
+    view.update(doc('Paris center'))
+    expect(popups[0]!.removed).toBe(true)
+
+    clickPoi('Paris center')
+    view.update(doc('Paris center', '2.4'))
+    expect(popups[1]!.removed).toBe(true)
+
+    clickPoi('Lyon', '2.4')
+    view.update({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Vide' }] }] })
+    expect(popups[2]!.removed).toBe(true)
+  })
+
+  it('utilise le libellé de repli partagé dans la popup', () => {
+    const fake = createFakeMap()
+    const popups: RecordedPopup[] = []
+    const container = document.createElement('div')
+    const view = createMapView(container, {
+      mapFactory: () => fake.map,
+      popupFactory: () => {
+        const recorded = createFakePopup()
+        popups.push(recorded)
+        return recorded.popup
+      },
+    })
+    fake.emit('load')
+    fake.emitLayer('click', POI_LAYER_ID, {
+      features: [
+        {
+          geometry: { type: 'Point', coordinates: [2.3522, 48.8566] },
+          properties: { label: '', lat: '48.8566', lng: '2.3522' },
+        },
+      ],
+    })
+
+    const content = popups[0]!.content as HTMLElement
+    expect(content.querySelector('.poi-popup-label')).toHaveTextContent(/^POI$/)
+    expect(content.textContent).not.toContain('POI sans libellé')
+    view.destroy()
+  })
+
+  it('signale les erreurs post-chargement comme état dégradé sans bloquer la carte', () => {
+    const fake = createFakeMap()
+    const container = document.createElement('div')
+    const onLoadError = vi.fn()
+    const onRuntimeError = vi.fn()
+    const view = createMapView(container, {
+      mapFactory: () => fake.map,
+      onLoadError,
+      onRuntimeError,
+    })
+    fake.emit('load')
+    expect(container.dataset.mapStatus).toBe('ready')
+
+    expect(() => {
+      fake.emit('error', { error: new Error('Tuile indisponible') })
+      fake.emit('error', { error: new Error('Nouvelle tuile indisponible') })
+    }).not.toThrow()
+
+    expect(container.dataset.mapStatus).toBe('degraded')
+    expect(onRuntimeError).toHaveBeenCalledWith(MAP_RUNTIME_ERROR_MESSAGE)
+    expect(onRuntimeError).toHaveBeenCalledTimes(1)
+    expect(onLoadError).not.toHaveBeenCalled()
+    expect(fake.remove).not.toHaveBeenCalled()
+
+    view.update({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'poi', attrs: { label: 'Paris', lat: '48.8566', lng: '2.3522' } }],
+        },
+      ],
+    })
+    expect(fake.sources.get(POI_SOURCE_ID)?.setData).toHaveBeenCalledTimes(1)
+    view.destroy()
+    expect(fake.remove).toHaveBeenCalledTimes(1)
   })
 })
 

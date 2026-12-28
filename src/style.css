@@ -182,6 +182,16 @@ body { margin: 0; }
 
 .map-error[hidden] { display: none; }
 
+.map-warning {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.85rem;
+  color: #92400e;
+  background-color: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+}
+
 .map-container {
   height: 70vh;
   min-height: 420px;

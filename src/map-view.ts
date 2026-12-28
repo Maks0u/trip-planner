@@ -8,15 +8,16 @@ import {
 } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { createListenerRegistry } from './event-listeners'
 import {
   computePoiBounds,
   derivePoiFeatureCollection,
   deriveRouteFeatureCollection,
   type LngLatBoundsTuple,
+  type PoiFeature,
   type PoiFeatureCollection,
   type RouteFeatureCollection,
 } from './map-data'
+import { formatPoiLabel } from './poi-label'
 
 export const DEFAULT_MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty'
 export const DEFAULT_MAP_CENTER: [number, number] = [0, 20]
@@ -35,6 +36,8 @@ export const POI_CLUSTER_MAX_ZOOM = 14
 export const POI_CLUSTER_RADIUS = 50
 export const MAP_LOAD_ERROR_MESSAGE =
   'Impossible de charger la carte. Vérifiez votre connexion puis rechargez la page.'
+export const MAP_RUNTIME_ERROR_MESSAGE =
+  'Le fond de carte est incomplet : certaines tuiles n’ont pas pu être chargées.'
 
 setWorkerUrl(workerUrl)
 
@@ -116,6 +119,7 @@ export interface MapViewOptions {
   mapFactory?: MapViewFactory
   popupFactory?: MapPopupFactory
   onLoadError?: (message: string) => void
+  onRuntimeError?: (message: string) => void
 }
 
 export interface MapView {
@@ -174,7 +178,7 @@ function buildPoiPopupContent(label: string, lat: string, lng: string): HTMLElem
 
   const title = document.createElement('strong')
   title.className = 'poi-popup-label'
-  title.textContent = label || 'POI sans libellé'
+  title.textContent = formatPoiLabel(label)
 
   const coords = document.createElement('p')
   coords.className = 'poi-popup-coords'
@@ -182,6 +186,34 @@ function buildPoiPopupContent(label: string, lat: string, lng: string): HTMLElem
 
   container.append(title, coords)
   return container
+}
+
+function featureCollectionsEqual(
+  previous: MapGeoJSONData | null,
+  next: MapGeoJSONData,
+): boolean {
+  return previous !== null && JSON.stringify(previous) === JSON.stringify(next)
+}
+
+interface ActivePoiPopupSnapshot {
+  label: string
+  lat: string
+  lng: string
+  coordinates: [number, number]
+}
+
+function poiFeatureMatchesSnapshot(
+  feature: PoiFeature,
+  snapshot: ActivePoiPopupSnapshot,
+): boolean {
+  const [lng, lat] = feature.geometry.coordinates
+  return (
+    lng === snapshot.coordinates[0] &&
+    lat === snapshot.coordinates[1] &&
+    feature.properties.label === snapshot.label &&
+    feature.properties.lat === snapshot.lat &&
+    feature.properties.lng === snapshot.lng
+  )
 }
 
 export function createMapView(container: HTMLElement, options: MapViewOptions = {}): MapView {
@@ -217,10 +249,35 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
     }
   }
 
-  const listeners = createListenerRegistry()
+  const listenerCleanups: Array<() => void> = []
+  const listen = (event: string, handler: (event?: unknown) => void) => {
+    if (!map) return
+    const currentMap = map
+    currentMap.on(event, handler)
+    listenerCleanups.push(() => currentMap.off?.(event, handler))
+  }
+  const listenLayer = (
+    event: string,
+    layerId: string,
+    handler: (event?: MapLayerEventLike) => void,
+  ) => {
+    if (!map) return
+    const currentMap = map
+    currentMap.on(event, layerId, handler)
+    listenerCleanups.push(() => currentMap.off?.(event, layerId, handler))
+  }
+  const disposeListeners = () => {
+    for (const cleanup of listenerCleanups.reverse()) {
+      cleanup()
+    }
+    listenerCleanups.length = 0
+  }
+
   let interactionsBound = false
   let pendingFit = false
+  let runtimeErrorNotified = false
   let activePopup: PopupInstanceLike | null = null
+  let activePopupSnapshot: ActivePoiPopupSnapshot | null = null
   let pendingPoiData: PoiFeatureCollection = {
     type: 'FeatureCollection',
     features: [],
@@ -229,6 +286,8 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
     type: 'FeatureCollection',
     features: [],
   }
+  let syncedPoiData: PoiFeatureCollection | null = null
+  let syncedRouteData: RouteFeatureCollection | null = null
 
   const applyFitToPois = () => {
     if (destroyed || !map) return
@@ -263,12 +322,26 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
 
   const syncSources = () => {
     const routeSource = map?.getSource(ROUTE_SOURCE_ID)
-    if (routeSource) {
+    if (routeSource && !featureCollectionsEqual(syncedRouteData, pendingRouteData)) {
       routeSource.setData(pendingRouteData)
+      syncedRouteData = pendingRouteData
     }
     const poiSource = map?.getSource(POI_SOURCE_ID)
-    if (poiSource) {
+    if (poiSource && !featureCollectionsEqual(syncedPoiData, pendingPoiData)) {
       poiSource.setData(pendingPoiData)
+      syncedPoiData = pendingPoiData
+    }
+  }
+
+  const reconcileActivePopup = (poiData: PoiFeatureCollection) => {
+    if (!activePopup || !activePopupSnapshot) return
+    const stillMatches = poiData.features.some((feature) =>
+      poiFeatureMatchesSnapshot(feature, activePopupSnapshot!),
+    )
+    if (!stillMatches) {
+      activePopup.remove()
+      activePopup = null
+      activePopupSnapshot = null
     }
   }
 
@@ -320,12 +393,22 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
       .setLngLat(coordinates)
       .setDOMContent(buildPoiPopupContent(label, lat, lng))
       .addTo(map)
+    activePopupSnapshot = { label, lat, lng, coordinates }
+  }
+
+  const notifyRuntimeError = () => {
+    if (destroyed || runtimeErrorNotified) return
+    runtimeErrorNotified = true
+    container.dataset.mapStatus = 'degraded'
+    options.onRuntimeError?.(MAP_RUNTIME_ERROR_MESSAGE)
   }
 
   const handleError = () => {
     // Une panne du fond de carte ne doit ni lever d'exception ni altérer le document.
     if (!loaded) {
       notifyLoadError()
+    } else {
+      notifyRuntimeError()
     }
   }
 
@@ -343,13 +426,14 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
 
   const handleLoad = () => {
     loaded = true
-    container.dataset.mapStatus = 'ready'
+    container.dataset.mapStatus = runtimeErrorNotified ? 'degraded' : 'ready'
     if (destroyed || !map) return
     if (!map.getSource(ROUTE_SOURCE_ID)) {
       map.addSource(ROUTE_SOURCE_ID, {
         type: 'geojson',
         data: pendingRouteData,
       })
+      syncedRouteData = pendingRouteData
       map.addLayer({
         id: ROUTE_LAYER_ID,
         type: 'line',
@@ -359,8 +443,6 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
           'line-width': 3,
         },
       })
-    } else {
-      map.getSource(ROUTE_SOURCE_ID)?.setData(pendingRouteData)
     }
 
     if (!map.getSource(POI_SOURCE_ID)) {
@@ -371,6 +453,7 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
         clusterMaxZoom: POI_CLUSTER_MAX_ZOOM,
         clusterRadius: POI_CLUSTER_RADIUS,
       })
+      syncedPoiData = pendingPoiData
       map.addLayer({
         id: POI_CLUSTER_LAYER_ID,
         type: 'circle',
@@ -408,18 +491,17 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
           'circle-stroke-color': '#ffffff',
         },
       })
-    } else {
-      map.getSource(POI_SOURCE_ID)?.setData(pendingPoiData)
     }
+    syncSources()
 
     if (!interactionsBound) {
       interactionsBound = true
-      listeners.listen(map, 'click', handleClusterClick, { layerId: POI_CLUSTER_LAYER_ID })
-      listeners.listen(map, 'click', handlePoiClick, { layerId: POI_LAYER_ID })
-      listeners.listen(map, 'mouseenter', handlePointerEnter, { layerId: POI_CLUSTER_LAYER_ID })
-      listeners.listen(map, 'mouseleave', handlePointerLeave, { layerId: POI_CLUSTER_LAYER_ID })
-      listeners.listen(map, 'mouseenter', handlePointerEnter, { layerId: POI_LAYER_ID })
-      listeners.listen(map, 'mouseleave', handlePointerLeave, { layerId: POI_LAYER_ID })
+      listenLayer('click', POI_CLUSTER_LAYER_ID, handleClusterClick)
+      listenLayer('click', POI_LAYER_ID, handlePoiClick)
+      listenLayer('mouseenter', POI_CLUSTER_LAYER_ID, handlePointerEnter)
+      listenLayer('mouseleave', POI_CLUSTER_LAYER_ID, handlePointerLeave)
+      listenLayer('mouseenter', POI_LAYER_ID, handlePointerEnter)
+      listenLayer('mouseleave', POI_LAYER_ID, handlePointerLeave)
     }
 
     if (pendingFit) {
@@ -428,20 +510,27 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
     }
   }
 
-  listeners.listen(map, 'error', handleError)
-  listeners.listen(map, 'load', handleLoad)
-  listeners.listen(map, 'idle', handleIdle)
-  listeners.listen(map, 'moveend', handleIdle)
-  listeners.listen(map, 'movestart', handleMoveStart)
+  listen('error', handleError)
+  listen('load', handleLoad)
+  listen('idle', handleIdle)
+  listen('moveend', handleIdle)
+  listen('movestart', handleMoveStart)
 
   return {
     update(doc: JSONContent, updateOptions?: MapUpdateOptions) {
-      pendingPoiData = derivePoiFeatureCollection(doc)
-      pendingRouteData = deriveRouteFeatureCollection(doc)
+      const nextPoiData = derivePoiFeatureCollection(doc)
+      const nextRouteData = deriveRouteFeatureCollection(doc)
+      const poiChanged = !featureCollectionsEqual(pendingPoiData, nextPoiData)
+      const routeChanged = !featureCollectionsEqual(pendingRouteData, nextRouteData)
+      pendingPoiData = nextPoiData
+      pendingRouteData = nextRouteData
+      if (poiChanged) {
+        reconcileActivePopup(nextPoiData)
+      }
       if (loaded && !destroyed) {
         syncSources()
       }
-      if (updateOptions?.fit) {
+      if (updateOptions?.fit && (poiChanged || routeChanged)) {
         requestFitToPois()
       }
     },
@@ -454,11 +543,12 @@ export function createMapView(container: HTMLElement, options: MapViewOptions = 
       pendingFit = false
       activePopup?.remove()
       activePopup = null
+      activePopupSnapshot = null
       setCursor('')
       delete container.dataset.mapStatus
       delete container.dataset.mapIdle
       if (map) {
-        listeners.dispose()
+        disposeListeners()
         interactionsBound = false
         map.remove()
         map = null

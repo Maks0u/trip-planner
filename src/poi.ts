@@ -16,10 +16,6 @@ export interface PoiAttrs {
   lng: string
 }
 
-export function formatPoiText(label: string): string {
-  return formatPoiLabel(label)
-}
-
 function createGeoSyntaxHandler(nodeType: NodeType): InputRule['handler'] {
   return ({ state, range, match }) => {
     const [, label, lat, lng] = match

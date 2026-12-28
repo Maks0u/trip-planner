@@ -23,7 +23,7 @@ export function downloadDocumentFile(file: TripDocumentFile): void {
     document.body.appendChild(link)
     link.click()
     link.remove()
-    URL.revokeObjectURL(url)
+    setTimeout(() => URL.revokeObjectURL(url), 0)
   } else {
     link.href = `data:application/json;charset=utf-8,${encodeURIComponent(payload)}`
     document.body.appendChild(link)

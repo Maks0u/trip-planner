@@ -162,6 +162,16 @@ describe('document-storage (helpers unitaires)', () => {
     }
   })
 
+  it('ponctue le message d’échec de restauration après la parenthèse', () => {
+    const storage = createMemoryStorage({ [DOCUMENT_STORAGE_KEY]: '{json invalide' })
+    const loaded = loadSavedDocument(storage)
+    expect(loaded).toEqual({
+      ok: false,
+      error:
+        'Impossible de restaurer la sauvegarde locale (Le fichier ne contient pas un JSON valide.). Un document vierge a été ouvert.',
+    })
+  })
+
   it('gère un stockage qui lève QuotaExceededError ou SecurityError sans planter', () => {
     const quotaError = new DOMException('Quota exceeded', 'QuotaExceededError')
     const throwingStorage: DocumentStorage = {

@@ -28,6 +28,7 @@ export function PoiCreatePopover({
   const isOpen = openKey === 'create'
   const positionRef = useRef<number | null>(null)
   const wasOpenRef = useRef(false)
+  const searchInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (wasOpenRef.current && !isOpen && editor && !editor.isDestroyed) {
@@ -60,7 +61,9 @@ export function PoiCreatePopover({
       </PopoverTrigger>
       <PopoverContent
         className="poi-popover-content"
-        onOpenAutoFocus={handlePoiPopoverOpenAutoFocus}
+        onOpenAutoFocus={(event) => {
+          handlePoiPopoverOpenAutoFocus(event, searchInputRef.current)
+        }}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
           if (editor && !editor.isDestroyed) editor.commands.focus()
@@ -69,6 +72,7 @@ export function PoiCreatePopover({
         {editor && (
           <PoiPopoverForm
             geocodingService={geocodingService}
+            searchInputRef={searchInputRef}
             onSubmit={(attrs) => {
               const pos = positionRef.current ?? editor.state.selection.from
               if (insertPoiAtPosition(editor, pos, attrs)) {

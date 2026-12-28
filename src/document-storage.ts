@@ -44,7 +44,7 @@ export function loadSavedDocument(storage: DocumentStorage | null): LoadSavedDoc
   if (!parsed.ok) {
     return {
       ok: false,
-      error: `Impossible de restaurer la sauvegarde locale (${parsed.error}) Un document vierge a été ouvert.`,
+      error: `Impossible de restaurer la sauvegarde locale (${parsed.error}). Un document vierge a été ouvert.`,
     }
   }
 

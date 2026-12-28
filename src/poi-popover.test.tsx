@@ -27,6 +27,19 @@ async function openCreatePopover(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('Popover de création POI', () => {
+  it('porte le focus sur la recherche à l’ouverture via une ref sans document.getElementById', async () => {
+    const user = userEvent.setup()
+    renderApp()
+    const getElementByIdSpy = vi.spyOn(document, 'getElementById')
+
+    await user.click(screen.getByRole('button', { name: 'Insérer un POI' }))
+    await screen.findByLabelText('Libellé')
+
+    await waitFor(() => expect(screen.getByLabelText('Rechercher un lieu')).toHaveFocus())
+    expect(getElementByIdSpy).not.toHaveBeenCalled()
+    getElementByIdSpy.mockRestore()
+  })
+
   it('démarre vierge, insère à la position mémorisée et un undo préserve le texte adjacent', async () => {
     const user = userEvent.setup()
     const { container } = renderApp()

@@ -17,9 +17,17 @@ export interface PoiPopoverFormProps {
   initialValues?: PoiAttrs
   submitLabel?: string
   extraActions?: React.ReactNode
+  searchInputRef?: React.RefObject<HTMLInputElement | null>
 }
 
 const EMPTY_VALUES: PoiAttrs = { label: '', lat: '', lng: '' }
+
+interface CoordinateErrors {
+  lat: string | null
+  lng: string | null
+}
+
+const NO_COORDINATE_ERRORS: CoordinateErrors = { lat: null, lng: null }
 
 export function PoiPopoverForm({
   geocodingService,
@@ -28,6 +36,7 @@ export function PoiPopoverForm({
   initialValues,
   submitLabel = 'Insérer',
   extraActions,
+  searchInputRef: externalSearchInputRef,
 }: PoiPopoverFormProps) {
   const id = useId()
   const [label, setLabel] = useState(initialValues?.label ?? EMPTY_VALUES.label)
@@ -38,9 +47,12 @@ export function PoiPopoverForm({
   const [results, setResults] = useState<GeocodingResult[]>([])
   const [status, setStatus] = useState('')
   const [searchError, setSearchError] = useState('')
-  const [error, setError] = useState('')
+  const [coordinateErrors, setCoordinateErrors] = useState<CoordinateErrors>(NO_COORDINATE_ERRORS)
   const generationRef = useRef(0)
   const mountedRef = useRef(true)
+  const internalSearchInputRef = useRef<HTMLInputElement>(null)
+  const searchInputRef = externalSearchInputRef ?? internalSearchInputRef
+  const labelInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     mountedRef.current = true
@@ -49,6 +61,11 @@ export function PoiPopoverForm({
       generationRef.current += 1
     }
   }, [])
+
+  const error = [coordinateErrors.lat, coordinateErrors.lng]
+    .filter((message): message is string => message !== null)
+    .join(' ')
+  const errorId = `${id}-error`
 
   const clearSearch = () => {
     generationRef.current += 1
@@ -62,7 +79,7 @@ export function PoiPopoverForm({
     geocodingService.setBaseUrl(baseUrl)
     setResults([])
     setSearchError('')
-    setError('')
+    setCoordinateErrors(NO_COORDINATE_ERRORS)
     setStatus('Recherche en cours…')
 
     const outcome = await geocodingService.search(query)
@@ -85,21 +102,21 @@ export function PoiPopoverForm({
     setLabel(result.displayName)
     setLat(result.lat)
     setLng(result.lng)
-    setError('')
-    document.getElementById(`${id}-label`)?.focus()
+    setCoordinateErrors(NO_COORDINATE_ERRORS)
+    labelInputRef.current?.focus()
   }
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const errors = [
-      validateCoordinate(lat, LATITUDE_MIN, LATITUDE_MAX, 'La latitude'),
-      validateCoordinate(lng, LONGITUDE_MIN, LONGITUDE_MAX, 'La longitude'),
-    ].filter((message): message is string => message !== null)
-    if (errors.length > 0) {
-      setError(errors.join(' '))
+    const nextErrors: CoordinateErrors = {
+      lat: validateCoordinate(lat, LATITUDE_MIN, LATITUDE_MAX, 'La latitude'),
+      lng: validateCoordinate(lng, LONGITUDE_MIN, LONGITUDE_MAX, 'La longitude'),
+    }
+    if (nextErrors.lat !== null || nextErrors.lng !== null) {
+      setCoordinateErrors(nextErrors)
       return
     }
-    setError('')
+    setCoordinateErrors(NO_COORDINATE_ERRORS)
     onSubmit({ label, lat, lng })
   }
 
@@ -109,6 +126,7 @@ export function PoiPopoverForm({
         <label htmlFor={`${id}-search`}>Rechercher un lieu</label>
         <div className="poi-search-controls">
           <input
+            ref={searchInputRef}
             id={`${id}-search`}
             type="search"
             value={query}
@@ -116,6 +134,7 @@ export function PoiPopoverForm({
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
+                if (event.nativeEvent.isComposing) return
                 event.preventDefault()
                 void runSearch()
               }
@@ -171,6 +190,7 @@ export function PoiPopoverForm({
 
       <label htmlFor={`${id}-label`}>Libellé</label>
       <input
+        ref={labelInputRef}
         id={`${id}-label`}
         name="label"
         type="text"
@@ -186,6 +206,8 @@ export function PoiPopoverForm({
         inputMode="decimal"
         value={lat}
         onChange={(event) => setLat(event.target.value)}
+        aria-invalid={coordinateErrors.lat !== null ? 'true' : undefined}
+        aria-describedby={coordinateErrors.lat !== null ? errorId : undefined}
       />
 
       <label htmlFor={`${id}-lng`}>Longitude</label>
@@ -196,10 +218,12 @@ export function PoiPopoverForm({
         inputMode="decimal"
         value={lng}
         onChange={(event) => setLng(event.target.value)}
+        aria-invalid={coordinateErrors.lng !== null ? 'true' : undefined}
+        aria-describedby={coordinateErrors.lng !== null ? errorId : undefined}
       />
 
       {error && (
-        <p className="poi-form-error" role="alert" aria-live="assertive">
+        <p id={errorId} className="poi-form-error" role="alert" aria-live="assertive">
           {error}
         </p>
       )}

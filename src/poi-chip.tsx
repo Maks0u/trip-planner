@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react'
 import {
   Popover,
@@ -16,6 +16,7 @@ export function PoiChip({ node, editor, getPos }: NodeViewProps) {
   const { openKey, setOpenKey, closePopover, geocodingService: contextService } = usePoiPopover()
   const [fallbackService] = useState(() => createGeocodingService())
   const geocodingService = contextService ?? fallbackService
+  const searchInputRef = useRef<HTMLInputElement>(null)
 
   const label = String(node.attrs.label ?? '')
   const lat = String(node.attrs.lat ?? '')
@@ -59,7 +60,9 @@ export function PoiChip({ node, editor, getPos }: NodeViewProps) {
       </PopoverTrigger>
       <PopoverContent
         className="poi-popover-content"
-        onOpenAutoFocus={handlePoiPopoverOpenAutoFocus}
+        onOpenAutoFocus={(event) => {
+          handlePoiPopoverOpenAutoFocus(event, searchInputRef.current)
+        }}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
           if (!editor.isDestroyed) editor.view.focus()
@@ -69,6 +72,7 @@ export function PoiChip({ node, editor, getPos }: NodeViewProps) {
           <PoiPopoverForm
             key={popoverKey}
             geocodingService={geocodingService}
+            searchInputRef={searchInputRef}
             initialValues={{ label, lat, lng }}
             submitLabel="Enregistrer"
             onSubmit={(attrs) => {

@@ -4,12 +4,12 @@ import { App } from './App'
 import { noopMapFactory } from './test/fake-map'
 
 describe('Shell React de l’application', () => {
-  it('affiche la zone de bandeau, la grille éditeur/carte et la toolbar francisée sans contrôle retiré', () => {
+  it('affiche la zone de bandeau, la grille éditeur/carte et la toolbar francisée sans contrôle retiré', async () => {
     const { container } = render(<App storage={null} mapFactory={noopMapFactory} />)
 
     expect(screen.getByLabelText('Barre de document')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Éditeur du voyage' })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Carte des POIs' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Carte des POIs' })).toBeInTheDocument()
 
     const toolbar = screen.getByRole('toolbar', { name: 'Mise en forme du document' })
     expect(toolbar).toBeInTheDocument()
